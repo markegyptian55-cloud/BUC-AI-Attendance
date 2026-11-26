@@ -1,6 +1,7 @@
 """Shared visual tokens and Streamlit components for Attendance AI."""
 
 from html import escape
+import math
 from typing import List, Optional, Tuple
 
 import streamlit as st
@@ -20,8 +21,21 @@ COLOR_BLUE = "#2563A8"
 COLOR_TRACK = "#E4DFD3"
 
 
+def _flush_pending_toasts() -> None:
+    try:
+        state = st.session_state
+        queued = state.pop("_flash_success", None) if hasattr(state, "pop") else None
+        if isinstance(queued, list):
+            for msg in queued:
+                st.toast(str(msg), icon="✅")
+        elif isinstance(queued, str) and queued:
+            st.toast(queued, icon="✅")
+    except Exception:
+        pass
+
+
 def inject_custom_css() -> None:
-    """Apply the shared desktop-app theme to Streamlit's page chrome."""
+    """Apply the shared desktop-app theme while preserving mobile navigation chrome."""
     st.markdown(
         f"""<style>
         :root {{
@@ -35,23 +49,50 @@ def inject_custom_css() -> None:
         html, body, [data-testid="stAppViewContainer"] {{ background: var(--buc-bg); color: var(--buc-text); }}
         [data-testid="stSidebar"] {{ background: var(--buc-sidebar); border-right: 1px solid var(--buc-border-dark); }}
         [data-testid="stSidebar"] * {{ color: var(--buc-body); }}
-        [data-testid="stHeader"], #MainMenu, footer {{ visibility: hidden; height: 0; }}
-        [data-testid="stToolbar"] {{ visibility: hidden; }}
+        #MainMenu, footer, [data-testid="stAppDeployButton"] {{ visibility: hidden; height: 0; }}
         h1, h2, h3 {{ color: var(--buc-text); letter-spacing: -0.02em; }}
         p, label {{ color: var(--buc-body); }}
-        div.stButton > button {{ border-radius: 8px; font-weight: 600; transition: background .15s ease, border-color .15s ease; }}
-        div.stButton > button[kind="primary"] {{ background: var(--buc-primary); color: {COLOR_BG}; border: 1px solid var(--buc-primary); }}
-        div.stButton > button[kind="primary"]:hover {{ background: var(--buc-primary-hover); border-color: var(--buc-primary-hover); color: {COLOR_BG}; }}
-        div.stButton > button[kind="secondary"] {{ background: var(--buc-card); color: var(--buc-text); border: 1px solid var(--buc-border-dark); }}
+        div.stButton > button,
+        [data-testid="stDownloadButton"] > button,
+        [data-testid="stFormSubmitButton"] > button {{
+          border-radius: 8px; font-weight: 600; transition: background .15s ease, border-color .15s ease;
+        }}
+        div.stButton > button[kind="primary"],
+        [data-testid="stBaseButton-primary"],
+        [data-testid="stDownloadButton"] > button[kind="primary"],
+        [data-testid="stFormSubmitButton"] > button[kind="primary"] {{
+          background: var(--buc-primary) !important;
+          color: #FFFFFF !important;
+          border: 1px solid var(--buc-primary) !important;
+        }}
+        div.stButton > button[kind="primary"] *,
+        [data-testid="stBaseButton-primary"] *,
+        [data-testid="stDownloadButton"] > button[kind="primary"] *,
+        [data-testid="stFormSubmitButton"] > button[kind="primary"] * {{
+          color: #FFFFFF !important;
+        }}
+        div.stButton > button[kind="primary"]:hover,
+        [data-testid="stBaseButton-primary"]:hover,
+        [data-testid="stDownloadButton"] > button[kind="primary"]:hover,
+        [data-testid="stFormSubmitButton"] > button[kind="primary"]:hover {{
+          background: var(--buc-primary-hover) !important;
+          border-color: var(--buc-primary-hover) !important;
+          color: #FFFFFF !important;
+        }}
+        div.stButton > button[kind="secondary"],
+        [data-testid="stBaseButton-secondary"] {{
+          background: var(--buc-card); color: var(--buc-text); border: 1px solid var(--buc-border-dark);
+        }}
         .metric-card {{ background: var(--buc-card); border: 1px solid var(--buc-border); border-radius: 14px; padding: 18px 20px; height: 100%; }}
         .metric-card-label {{ color: var(--buc-muted); font-size: .85rem; margin-bottom: 8px; }}
         .metric-card-value {{ color: var(--buc-text); font-weight: 700; font-size: 1.35rem; line-height: 1.25; }}
         .step-pill {{ display: inline-block; background: var(--buc-card); color: var(--buc-muted); border: 1px solid var(--buc-border); border-radius: 20px; padding: 4px 16px; font-size: .9rem; white-space: nowrap; }}
-        .step-pill-active {{ display: inline-block; background: var(--buc-primary); color: {COLOR_BG}; font-weight: 700; border-radius: 20px; padding: 4px 16px; font-size: .9rem; white-space: nowrap; }}
+        .step-pill-active {{ display: inline-block; background: var(--buc-primary); color: #FFFFFF; font-weight: 700; border-radius: 20px; padding: 4px 16px; font-size: .9rem; white-space: nowrap; }}
         .review-table-header {{ background: var(--buc-sidebar); color: var(--buc-text); font-weight: 600; }}
         </style>""",
         unsafe_allow_html=True,
     )
+    _flush_pending_toasts()
 
 
 def page_header(title: str, caption: Optional[str] = None, badge: Optional[str] = None) -> None:
@@ -99,8 +140,14 @@ def metric_cards(metrics: List[Tuple[str, str]]) -> None:
 
 
 def confidence_bar_html(confidence: float) -> str:
-    """Return a safe, clamped confidence meter as embeddable HTML."""
-    percentage = max(0.0, min(100.0, float(confidence)))
+    """Return a safe, finite, clamped confidence meter as embeddable HTML."""
+    try:
+        numeric = float(confidence)
+    except (TypeError, ValueError):
+        numeric = 0.0
+    if not math.isfinite(numeric):
+        numeric = 0.0
+    percentage = max(0.0, min(100.0, numeric))
     label = f"{percentage:.0f}%"
     return (
         '<div style="display:flex;align-items:center;gap:10px">'
@@ -125,4 +172,13 @@ def show_error(message: str) -> None:
 
 
 def show_success(message: str) -> None:
+    """Display toast immediately and queue across st.rerun() transitions."""
+    try:
+        state = st.session_state
+        if hasattr(state, "setdefault"):
+            queue = state.setdefault("_flash_success", [])
+            if isinstance(queue, list):
+                queue.append(message)
+    except Exception:
+        pass
     st.toast(message, icon="✅")

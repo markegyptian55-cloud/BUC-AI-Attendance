@@ -168,3 +168,32 @@ def test_commit_rejects_students_outside_roster(client):
         {"student_id": 999, "status": "present", "source": "manual"},
     ]})
     assert response.status_code == 400
+
+
+def test_open_session_reuses_existing_open_and_explicit_close(client):
+    api, _, _, ids = client
+    s1 = api.post(f"/api/courses/{ids['course']}/sessions").json()
+    s2 = api.post(f"/api/courses/{ids['course']}/sessions").json()
+    assert s1["id"] == s2["id"]
+    closed = api.post(f"/api/sessions/{s1['id']}/close")
+    assert closed.status_code == 200
+    assert closed.json()["status"] == "closed"
+    assert api.post(f"/api/sessions/{s1['id']}/close").status_code == 400
+
+
+def test_recognize_empty_bytes_returns_400_and_oversize_413(client, monkeypatch):
+    api, _, _, ids = client
+    opened = api.post(f"/api/courses/{ids['course']}/sessions").json()
+    r_empty = api.post(
+        f"/api/sessions/{opened['id']}/recognize",
+        files=[("photos", ("empty.jpg", b"", "image/jpeg"))],
+    )
+    assert r_empty.status_code == 400
+
+    monkeypatch.setattr(sessions_router.read_upload_bounded.__globals__["settings"], "MAX_UPLOAD_MB", 1)
+    too_big = b"x" * (1024 * 1024 + 16)
+    r_big = api.post(
+        f"/api/sessions/{opened['id']}/recognize",
+        files=[("photos", ("big.jpg", too_big, "image/jpeg"))],
+    )
+    assert r_big.status_code == 413

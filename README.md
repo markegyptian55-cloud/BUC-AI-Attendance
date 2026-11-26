@@ -2,10 +2,10 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.32+-FF4B4B.svg?logo=streamlit&logoColor=white)](https://streamlit.io/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-1.46+-FF4B4B.svg?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![InsightFace](https://img.shields.io/badge/InsightFace-buffalo__l-orange.svg)](https://github.com/deepinsight/insightface)
 [![SQLite WAL](https://img.shields.io/badge/SQLite-WAL_Mode-003B57.svg?logo=sqlite&logoColor=white)](https://www.sqlite.org/wal.html)
-[![Test Suite](https://img.shields.io/badge/Tests-71%20Passed-brightgreen.svg)](docs/PROJECT_PLAN.md)
+[![Test Suite](https://img.shields.io/badge/Tests-100%20Passed-brightgreen.svg)](docs/PROJECT_PLAN.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 > **Academic Collaborative Initiative**  
@@ -83,10 +83,10 @@ graph TD
 - Greedy 1-to-1 pair assignment ensures no student is double-counted and no face is double-assigned.
 
 ### 3. 🛡️ 3-Pose Guided Biometric Enrollment & Quality Gates
-- **Multi-Angle Coverage:** Captures 3 distinct biometric angles:
-  - **Frontal Pose:** $\text{yaw} \in [-15^\circ, +15^\circ]$
-  - **Left Profile:** $\text{yaw} \le -15^\circ$
-  - **Right Profile:** $\text{yaw} \ge +15^\circ$
+- **Multi-Angle Coverage:** Captures 3 distinct biometric angles with same-identity consistency validation across poses ($\text{cosine similarity} \ge 0.40$):
+  - **Frontal Pose:** $|\text{yaw}| \le 12^\circ$
+  - **Left Profile:** $+20^\circ \le \text{yaw} \le +65^\circ$ (camera-frame left)
+  - **Right Profile:** $-65^\circ \le \text{yaw} \le -20^\circ$ (camera-frame right)
 - **Rigorous Quality Gate:** Every captured face is inspected before embedding generation:
   - **Minimum Size:** Bounding box $\ge 90 \times 90$ pixels.
   - **Sharpness Gate:** OpenCV Laplacian variance $\ge 50.0$ (rejects motion blur).
@@ -122,29 +122,36 @@ All features have been tested and verified against real-world camera feeds. High
 
 ## 🧪 Automated Test Suite & Quality Assurance
 
-The system includes a comprehensive **pytest** automated test suite comprising **71 unit, integration, and end-to-end tests**:
+The system includes a comprehensive **pytest** automated test suite comprising **100 unit, integration, Streamlit AppTest, and end-to-end tests** across 19 test modules:
 
 ```
 backend/tests/
-├── test_quality.py              # Laplacian blur, brightness, bounding box, 3D yaw checks
-├── test_matcher.py              # Vector normalization, cosine matrix, greedy 1-to-1 matching
-├── test_api_client.py           # Streamlit HTTP client, token injection, error handling
-├── test_ui.py                   # Shared UI rendering components
-├── test_students_router.py      # Student registration, profile listing, enrollment
-├── test_courses_router.py       # Course CRUD and roster assignments
-├── test_sessions_router.py      # Session creation, face recognition, attendance commit
-├── test_reports_router.py       # Attendance analytics and CSV streaming
-├── test_admin_pages_ui.py       # Admin navigation and forms
-├── test_lecturer_pages_ui.py    # Lecturer workflow navigation
-├── test_take_attendance_ui.py   # 3-step state machine wizard validation
-└── test_e2e_full_flow.py        # Complete end-to-end user journey
+├── test_admin_pages_ui.py       # Admin page navigation, consent, and form smoke tests
+├── test_api_client.py           # Streamlit HTTP client, timeouts, 401 logout, CSV & errors
+├── test_auth_router.py          # OAuth2/JSON login, JWT expiry, Argon2id hardening & rate limit
+├── test_courses_router.py       # Course CRUD, delete, and roster assignments
+├── test_create_user.py          # CLI default seeding and idempotency
+├── test_db.py                   # SQLite WAL, foreign keys, and file-backed concurrency
+├── test_e2e_full_flow.py        # Complete E2E journey (mocked CV + unmocked VectorCache flow)
+├── test_face_engine.py          # Bounded upload decoding, aspect-ratio guard & yaw estimation
+├── test_faces_router.py         # Pose quality, 3-pose atomic enrollment & cross-pose identity
+├── test_lecturer_pages_ui.py    # Lecturer workflow dashboard and reports navigation
+├── test_main.py                 # Lifespan health, CORS preflight, security headers & OpenAPI
+├── test_matcher.py              # Vector normalization, cosine matrix, multi-photo dedup & NaN
+├── test_quality.py              # Laplacian blur, brightness, bounding box, 3D yaw boundaries
+├── test_reports_router.py       # Attendance analytics, excused sessions & CSV formula escaping
+├── test_sessions_router.py      # Session reuse/close, 1-5 photo recognition, atomic commit
+├── test_students_router.py      # Student registration, consent, search escaping & cascade delete
+├── test_take_attendance_ui.py   # 3-step state machine wizard rendering
+├── test_ui.py                   # Theme config, CSS contrast/mobile nav & NaN bar guards
+└── test_ui_apptest.py           # Real Streamlit AppTest widget sync, XSS escaping & auth purge
 ```
 
 **Test Execution Command:**
 ```powershell
 pytest backend/tests/ -v
 ```
-**Result:** `71 passed in 10.42s (100% pass rate)`
+**Result:** `100 passed` (verified alongside 15 adversarial security/concurrency probes and live Chromium Playwright E2E)
 
 ---
 
@@ -184,21 +191,29 @@ Copy `.env.example` to `.env`:
 ```powershell
 Copy-Item .env.example .env
 ```
-Default configuration values:
+Default configuration values (from `.env.example`):
 ```ini
 APP_ENV=development
-SECRET_KEY=buc_attendance_super_secret_jwt_key_2026_production
-DATABASE_URL=sqlite:///./data/attendance.db
+SECRET_KEY=change-this-in-production-to-a-secure-random-64-char-string
+ACCESS_TOKEN_EXPIRE_MINUTES=480
+DATABASE_URL=sqlite:///../data/attendance.db
+API_URL=http://127.0.0.1:8000
+CORS_ORIGINS=http://localhost:8501,http://127.0.0.1:8501
+MATCH_THRESHOLD=0.60
+SIDE_MATCH_THRESHOLD=0.55
 DET_SIZE=320
-SIMILARITY_THRESHOLD_FRONT=0.60
-SIMILARITY_THRESHOLD_SIDE=0.55
+MAX_UPLOAD_MB=5
+MAX_IMAGE_PIXELS=20000000
 ```
+> *Security note:* In `APP_ENV=development`, leaving `SECRET_KEY` as placeholder or blank automatically generates a cryptographic runtime secret so placeholder keys can never forge JWTs. In `APP_ENV=production`, a dedicated `>=32`-character random `SECRET_KEY` is mandatory at startup.
 
 ### 5. Seed Initial Admin & Lecturer Accounts
-Run the automated user seeder:
+Run the automated user seeder (`admin` / `admin123` and `lecturer1` / `teach123`), or provision individual users:
 ```powershell
-python backend/scripts/create_user.py --username admin --email admin@buc.edu.eg --password adminpass --full-name "System Administrator" --role admin
-python backend/scripts/create_user.py --username dr_ahmed --email ahmed@buc.edu.eg --password docpass --full-name "Dr. Ahmed Mansour" --role lecturer
+python backend/scripts/create_user.py --seed-defaults
+
+# Or create an individual account:
+python backend/scripts/create_user.py --username dr_ahmed --password "strong-password" --full-name "Dr. Ahmed Mansour" --role lecturer
 ```
 
 ### 6. Launch Backend & Frontend Services
@@ -225,67 +240,66 @@ The SQLite database operates in **WAL mode (`PRAGMA journal_mode=WAL`)** with a 
 
 ```mermaid
 erDiagram
-    USERS ||--o{ COURSES : teaches
-    STUDENTS ||--o{ EMBEDDINGS : has
-    COURSES ||--o{ ROSTERS : contains
-    STUDENTS ||--o{ ROSTERS : enrolled_in
-    COURSES ||--o{ SESSIONS : schedules
-    SESSIONS ||--o{ ATTENDANCE_RECORDS : logs
-    STUDENTS ||--o{ ATTENDANCE_RECORDS : recorded_for
+    users ||--o{ courses : teaches
+    students ||--o{ face_embeddings : has
+    courses ||--o{ course_students : includes
+    students ||--o{ course_students : enrolled_in
+    courses ||--o{ sessions : schedules
+    sessions ||--o{ attendance_records : logs
+    students ||--o{ attendance_records : recorded_for
 
-    USERS {
+    users {
         int id PK
         string username UK
-        string email UK
         string hashed_password
+        string full_name
         string role "admin | lecturer"
-        string full_name
+        datetime created_at
     }
 
-    STUDENTS {
+    students {
         int id PK
-        string student_id UK
+        string student_code UK
         string full_name
-        string academic_year
-        string major
+        string level
+        string group_name
+        datetime consent_at
     }
 
-    EMBEDDINGS {
+    face_embeddings {
         int id PK
         int student_id FK
-        string pose_type "front | left | right"
         blob vector "512-float32 bytes"
-        float yaw_angle
+        string angle "front | left | right"
+        datetime created_at
     }
 
-    COURSES {
+    courses {
         int id PK
-        string course_code UK
-        string course_name
+        string code UK
+        string name
         int lecturer_id FK
-        string semester
     }
 
-    ROSTERS {
+    course_students {
+        int course_id PK,FK
+        int student_id PK,FK
+    }
+
+    sessions {
         int id PK
         int course_id FK
-        int student_id FK
+        datetime started_at
+        string status "open | closed"
     }
 
-    SESSIONS {
-        int id PK
-        int course_id FK
-        datetime session_date
-        string session_title
-    }
-
-    ATTENDANCE_RECORDS {
+    attendance_records {
         int id PK
         int session_id FK
         int student_id FK
-        string status "present | absent"
-        float confidence_score
-        string verified_by "ai | manual"
+        string status "present | absent | excused"
+        string source "auto | manual"
+        float confidence
     }
 ```
 
@@ -347,4 +361,4 @@ The engineering process applied proactive defensive design against real-world fa
 | **Greedy Match Leaks** | Unbounded Euclidean distances assign strangers to students. | Dual thresholding ($\tau_{\text{front}}=0.60, \tau_{\text{side}}=0.55$) with unmatched faces classified as `unknown`. |
 
 ### 3. Vibe Coding with Rigor
-While modern "vibe coding" often connotes rapid, untested prototyping, our methodology combines rapid agent-assisted generation with **mathematical rigor, test-driven validation (71 passing tests), and zero tolerance for technical debt**. Every single module was verified through empirical terminal runs before advancing to UI integration.
+While modern "vibe coding" often connotes rapid, untested prototyping, our methodology combines rapid agent-assisted generation with **mathematical rigor, adversarial security/UI auditing, test-driven validation (100 passing tests), and zero tolerance for technical debt**. Every single module was verified through empirical terminal runs, SQLite WAL stress tests, and headless Chromium E2E checks.

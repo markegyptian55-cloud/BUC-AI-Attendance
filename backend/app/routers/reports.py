@@ -1,10 +1,12 @@
-"""Course attendance summaries and CSV exports."""
+"""Course attendance summaries and streaming CSV exports."""
 
 import csv
 import io
+import re
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session as DBSession
 
@@ -27,6 +29,22 @@ except (ImportError, ValueError):
 
 
 router = APIRouter(prefix="/api", tags=["reports"])
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value: object) -> object:
+    """Neutralize spreadsheet formula injection payloads in exported CSV strings."""
+    if not isinstance(value, str):
+        return value
+    stripped = value.lstrip()
+    if stripped.startswith(_FORMULA_PREFIXES):
+        return f"'{value}"
+    return value
+
+
+def _safe_filename_slug(course_code: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", course_code or "course").strip("._")
+    return cleaned or "course"
 
 
 def _build_report(course_id: int, db: DBSession, current_user: User) -> CourseReport:
@@ -55,24 +73,40 @@ def _build_report(course_id: int, db: DBSession, current_user: User) -> CourseRe
         .order_by(Student.student_code.asc())
         .all()
     )
-    attended_counts = dict(
-        db.query(AttendanceRecord.student_id, func.count(func.distinct(AttendanceRecord.session_id)))
+    status_rows = (
+        db.query(
+            AttendanceRecord.student_id,
+            AttendanceRecord.status,
+            func.count(func.distinct(AttendanceRecord.session_id)),
+        )
         .join(Session, Session.id == AttendanceRecord.session_id)
         .join(CourseStudent, CourseStudent.student_id == AttendanceRecord.student_id)
         .filter(
             CourseStudent.course_id == course_id,
             Session.course_id == course_id,
             Session.status == "closed",
-            AttendanceRecord.status == "present",
+            AttendanceRecord.status.in_(("present", "excused")),
         )
-        .group_by(AttendanceRecord.student_id)
+        .group_by(AttendanceRecord.student_id, AttendanceRecord.status)
         .all()
     )
+    attended_counts = {
+        sid: cnt for sid, rec_status, cnt in status_rows if rec_status == "present"
+    }
+    excused_counts = {
+        sid: cnt for sid, rec_status, cnt in status_rows if rec_status == "excused"
+    }
 
     student_stats: List[StudentAttendanceStat] = []
     for student in students:
         attended = attended_counts.get(student.id, 0)
-        percentage = round((attended / total_sessions) * 100.0, 2) if total_sessions else 0.0
+        excused = excused_counts.get(student.id, 0)
+        effective_sessions = max(0, total_sessions - excused)
+        percentage = (
+            round((attended / effective_sessions) * 100.0, 2)
+            if effective_sessions > 0
+            else 0.0
+        )
         student_stats.append(
             StudentAttendanceStat(
                 student_id=student.id,
@@ -80,6 +114,7 @@ def _build_report(course_id: int, db: DBSession, current_user: User) -> CourseRe
                 full_name=student.full_name,
                 total_sessions=total_sessions,
                 attended_sessions=attended,
+                excused_sessions=excused,
                 attendance_percentage=percentage,
             )
         )
@@ -102,28 +137,35 @@ def get_course_report(
     return _build_report(course_id, db, current_user)
 
 
+def _iter_csv_rows(report: CourseReport):
+    yield "\ufeff".encode("utf-8")
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer)
+    writer.writerow(
+        ["Student Code", "Full Name", "Total Sessions", "Attended Sessions", "Attendance Rate (%)"]
+    )
+    for student in report.students:
+        writer.writerow([
+            _sanitize_csv_cell(student.student_code),
+            _sanitize_csv_cell(student.full_name),
+            student.total_sessions,
+            student.attended_sessions,
+            student.attendance_percentage,
+        ])
+    yield buffer.getvalue().encode("utf-8")
+
+
 @router.get("/courses/{course_id}/report/csv")
 def get_course_report_csv(
     course_id: int,
     db: DBSession = Depends(get_db),
     current_user: User = Depends(require_role("lecturer", "admin")),
-) -> Response:
-    """Download the course attendance report as an Excel-friendly UTF-8 CSV."""
+) -> StreamingResponse:
+    """Stream the course attendance report as an Excel-friendly, formula-safe UTF-8 CSV."""
     report = _build_report(course_id, db, current_user)
-    output = io.StringIO(newline="")
-    writer = csv.writer(output)
-    writer.writerow(["Student Code", "Full Name", "Total Sessions", "Attended Sessions", "Attendance Rate (%)"])
-    for student in report.students:
-        writer.writerow([
-            student.student_code,
-            student.full_name,
-            student.total_sessions,
-            student.attended_sessions,
-            student.attendance_percentage,
-        ])
-    content = "\ufeff" + output.getvalue()
-    return Response(
-        content=content,
+    safe_slug = _safe_filename_slug(report.course_code)
+    return StreamingResponse(
+        _iter_csv_rows(report),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="attendance_report_{report.course_code}.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="attendance_report_{safe_slug}.csv"'},
     )

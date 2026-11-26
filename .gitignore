@@ -28,8 +28,9 @@ venv.bak/
 htmlcov/
 .ruff_cache/
 
-# Internal task files (Excluded from repository)
+# Internal task files and temporary video assets (Excluded from repository)
 tasks/
+data/video_temp/
 
 # Temporary audio or temporary recordings if any
 *.wav

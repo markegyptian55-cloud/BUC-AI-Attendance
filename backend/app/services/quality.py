@@ -1,5 +1,6 @@
 """Strict image and pose quality checks for face enrollment and recognition."""
 
+import math
 from typing import Any, List, Optional, Tuple
 
 import cv2
@@ -7,20 +8,23 @@ import numpy as np
 
 try:
     from ..schemas import FaceCheckResult
-    from .face_engine import estimate_yaw, detect_faces
+    from .face_engine import classify_pose_angle, detect_faces, estimate_yaw
 except (ImportError, ValueError):
     try:
         from backend.app.schemas import FaceCheckResult
-        from backend.app.services.face_engine import estimate_yaw, detect_faces
+        from backend.app.services.face_engine import classify_pose_angle, detect_faces, estimate_yaw
     except ModuleNotFoundError:
         from app.schemas import FaceCheckResult
-        from app.services.face_engine import estimate_yaw, detect_faces
+        from app.services.face_engine import classify_pose_angle, detect_faces, estimate_yaw
 
 
 MIN_FACE_DIMENSION = 90
 MIN_BLUR_SCORE = 50.0
 MIN_BRIGHTNESS = 40.0
 MAX_BRIGHTNESS = 215.0
+
+# Keep canonical yaw classification identical to face_engine.classify_pose_angle.
+classify_yaw_angle = classify_pose_angle
 
 
 def _to_grayscale(image_or_crop: np.ndarray) -> np.ndarray:
@@ -44,17 +48,6 @@ def compute_brightness_score(image_or_crop: np.ndarray) -> float:
     return float(np.mean(gray))
 
 
-def classify_yaw_angle(yaw: float) -> str:
-    """Map signed yaw in degrees to a capture pose label."""
-    if abs(yaw) <= 12.0:
-        return "front"
-    if yaw >= 20.0:
-        return "left"
-    if yaw <= -20.0:
-        return "right"
-    return "unknown"
-
-
 def _invalid_face_result(message: str) -> FaceCheckResult:
     return FaceCheckResult(
         face_detected=True,
@@ -76,7 +69,7 @@ def assess_face_quality(
     """Evaluate one detected face against size, image, and pose thresholds."""
     height, width = image.shape[:2]
     bbox = np.asarray(face.bbox).reshape(-1)
-    if bbox.size < 4:
+    if bbox.size < 4 or not np.all(np.isfinite(bbox[:4])):
         return _invalid_face_result("Face bounding box is invalid")
 
     x1 = int(np.clip(bbox[0], 0, width))
@@ -96,7 +89,12 @@ def assess_face_quality(
     brightness = compute_brightness_score(crop)
     brightness_ok = MIN_BRIGHTNESS <= brightness <= MAX_BRIGHTNESS
     yaw = float(estimate_yaw(face))
-    detected_angle = classify_yaw_angle(yaw)
+    if not math.isfinite(yaw):
+        yaw = 0.0
+        detected_angle = "unknown"
+    else:
+        detected_angle = classify_yaw_angle(yaw)
+
     angle_ok = (
         detected_angle == target_angle
         if target_angle is not None
@@ -126,7 +124,9 @@ def assess_face_quality(
                 f"(yaw {yaw:.1f}\N{DEGREE SIGN})"
             )
         else:
-            failures.append(f"Head pose is not a supported capture angle (yaw {yaw:.1f}\N{DEGREE SIGN})")
+            failures.append(
+                f"Head pose is not a supported capture angle (yaw {yaw:.1f}\N{DEGREE SIGN})"
+            )
 
     return FaceCheckResult(
         face_detected=True,
@@ -137,7 +137,53 @@ def assess_face_quality(
         angle=detected_angle,
         is_valid=is_valid,
         message="Face quality check passed" if is_valid else "; ".join(failures),
+        face_width=face_width,
+        face_height=face_height,
+        blur_score=round(blur, 1),
+        brightness_score=round(brightness, 1),
+        yaw=round(yaw, 1),
     )
+
+
+def analyze_single_face_quality(
+    image: np.ndarray,
+    engine: Optional[Any] = None,
+    target_angle: Optional[str] = None,
+) -> Tuple[FaceCheckResult, Optional[Any]]:
+    """Detect faces once and enforce the single-face quality gate, returning both check & face."""
+    faces = detect_faces(image, engine)
+    if len(faces) == 0:
+        return (
+            FaceCheckResult(
+                face_detected=False,
+                face_count=0,
+                size_ok=False,
+                blur_ok=False,
+                brightness_ok=False,
+                angle="unknown",
+                is_valid=False,
+                message="No face detected in image",
+            ),
+            None,
+        )
+    if len(faces) > 1:
+        return (
+            FaceCheckResult(
+                face_detected=True,
+                face_count=len(faces),
+                size_ok=False,
+                blur_ok=False,
+                brightness_ok=False,
+                angle="unknown",
+                is_valid=False,
+                message=(
+                    f"Multiple faces detected ({len(faces)}). "
+                    "Please ensure only one person is in frame."
+                ),
+            ),
+            None,
+        )
+    return assess_face_quality(image, faces[0], target_angle), faces[0]
 
 
 def check_image_quality(
@@ -146,31 +192,5 @@ def check_image_quality(
     target_angle: Optional[str] = None,
 ) -> FaceCheckResult:
     """Detect faces and enforce the single-face quality gate."""
-    faces = detect_faces(image, engine)
-    if len(faces) == 0:
-        return FaceCheckResult(
-            face_detected=False,
-            face_count=0,
-            size_ok=False,
-            blur_ok=False,
-            brightness_ok=False,
-            angle="unknown",
-            is_valid=False,
-            message="No face detected in image",
-        )
-    if len(faces) > 1:
-        return FaceCheckResult(
-            face_detected=True,
-            face_count=len(faces),
-            size_ok=False,
-            blur_ok=False,
-            brightness_ok=False,
-            angle="unknown",
-            is_valid=False,
-            message=(
-                f"Multiple faces detected ({len(faces)}). "
-                "Please ensure only one person is in frame."
-            ),
-        )
-    return assess_face_quality(image, faces[0], target_angle)
-
+    result, _ = analyze_single_face_quality(image, engine=engine, target_angle=target_angle)
+    return result

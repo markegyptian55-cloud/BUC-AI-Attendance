@@ -201,3 +201,32 @@ def test_vector_cache_load_and_invalidation(db_session):
     assert cache._dirty is False
     assert [item["student_id"] for item in refreshed_items] == [second.id]
     assert refreshed_matrix.shape == (1, 512)
+
+
+def test_frontal_stranger_cannot_bypass_via_enrolled_side_threshold(db_session):
+    student = _add_student(db_session, "S_SIDE", _unit_vector(), angle="left")
+    # Frontal query at 0.57 matches side threshold (0.55) only if improperly relaxed.
+    res = _match(db_session, _unit_vector(0.57), [student.id], angle="front")
+    assert res["recognized"] == []
+    assert res["unknown_count"] == 1
+
+
+def test_multi_photo_same_student_is_deduplicated_without_false_unknown(db_session):
+    student = _add_student(db_session, "S_MULTI", _unit_vector(), angle="front")
+    queries = [
+        {"embedding": _unit_vector(0.85), "angle": "front", "photo_index": 0},
+        {"embedding": _unit_vector(0.96), "angle": "front", "photo_index": 1},
+    ]
+    vector_cache.invalidate()
+    res = match_faces_against_roster(queries, [student.id], db_session)
+    assert len(res["recognized"]) == 1
+    assert res["recognized"][0]["confidence"] == pytest.approx(0.96, abs=1e-4)
+    assert res["unknown_count"] == 0
+
+
+def test_nan_query_embedding_is_rejected(db_session):
+    student = _add_student(db_session, "S_NAN", _unit_vector(), angle="front")
+    bad = _unit_vector()
+    bad[0] = np.nan
+    with pytest.raises(ValueError, match="non-finite"):
+        _match(db_session, bad, [student.id], angle="front")

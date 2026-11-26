@@ -1,5 +1,6 @@
 """Admin student directory and consent-aware registration."""
 
+import math
 import streamlit as st
 import ui
 from api_client import api
@@ -35,26 +36,52 @@ directory_tab, register_tab = st.tabs(["📋 Student Directory", "➕ Register S
 with directory_tab:
     search = st.text_input("Search by name or student code", key="student_search")
     try:
-        students = api.list_students(search=search if search else None)
+        students = api.list_students(search=search.strip() if search and search.strip() else None)
     except Exception as exc:
         students = []
         ui.show_error(str(getattr(exc, "message", exc)))
 
     complete = sum(int(s.get("enrolled_faces_count", 0)) >= 3 for s in students)
+    total_label = "Matching students" if (search and search.strip()) else "Total students"
     ui.metric_cards([
-        ("Total students", str(len(students))),
+        (total_label, str(len(students))),
         ("Students with enrolled faces", str(complete)),
         ("Students pending faces", str(len(students) - complete)),
     ])
+
+    page_size = 25
     if students:
-        for student in students:
+        total_pages = max(1, math.ceil(len(students) / page_size))
+        if total_pages > 1:
+            page_num = int(
+                st.number_input(
+                    f"Page (1–{total_pages})",
+                    min_value=1,
+                    max_value=total_pages,
+                    value=1,
+                    step=1,
+                    key="students_page_idx",
+                )
+            )
+        else:
+            page_num = 1
+        start = (page_num - 1) * page_size
+        visible_students = students[start : start + page_size]
+
+        for student in visible_students:
             count = int(student.get("enrolled_faces_count", 0))
             face_status = "✅ 3 Poses" if count >= 3 else f"⚠️ {count}/3"
             cols = st.columns([1.2, 2, 1, 1, 1.2, 0.7])
-            values = [student.get("student_code", ""), student.get("full_name", ""), student.get("level", ""), student.get("group_name", ""), face_status]
+            values = [
+                student.get("student_code", ""),
+                student.get("full_name", ""),
+                student.get("level", ""),
+                student.get("group_name", ""),
+                face_status,
+            ]
             for col, value in zip(cols, values):
                 with col:
-                    st.write(value)
+                    st.text(str(value))
             with cols[-1]:
                 if st.button("🗑️", key=f"delete_student_{student['id']}", help="Delete student"):
                     confirm_student_delete(student)
@@ -62,7 +89,7 @@ with directory_tab:
         st.info("No students found.")
 
 with register_tab:
-    with st.form("register_student_form"):
+    with st.form("register_student_form", clear_on_submit=True):
         student_code = st.text_input("Student Code", placeholder="20210042")
         full_name = st.text_input("Full Name")
         level = st.selectbox("Level", ["Level 1", "Level 2", "Level 3", "Level 4"])

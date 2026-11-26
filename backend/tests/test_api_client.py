@@ -80,3 +80,31 @@ def test_connection_error_is_translated(client, monkeypatch):
     assert error.value.status_code == 503
     assert "FastAPI is running on port 8000" in error.value.message
 
+
+def test_timeout_invalid_json_401_logout_and_target_angle(client, monkeypatch):
+    monkeypatch.setattr(client_module.requests, "request", Mock(side_effect=client_module.requests.exceptions.Timeout()))
+    with pytest.raises(ApiError) as timeout_err:
+        client.get_health()
+    assert timeout_err.value.status_code == 504
+
+    client._token = "old-jwt"
+    req_401 = Mock(return_value=response(401, {"detail": "Invalid or expired token"}))
+    monkeypatch.setattr(client_module.requests, "request", req_401)
+    with pytest.raises(ApiError) as auth_err:
+        client.list_courses()
+    assert auth_err.value.status_code == 401
+    assert not client.is_authenticated()
+
+    bad_json_resp = response(200)
+    bad_json_resp.json.side_effect = ValueError("No JSON")
+    monkeypatch.setattr(client_module.requests, "request", Mock(return_value=bad_json_resp))
+    with pytest.raises(ApiError) as json_err:
+        client.get_health()
+    assert json_err.value.status_code == 502
+
+    check_req = Mock(return_value=response(200, {"is_valid": True}))
+    monkeypatch.setattr(client_module.requests, "request", check_req)
+    client.check_face_photo(b"\x89PNG...", filename="left.png", target_angle="left")
+    assert check_req.call_args.kwargs["data"] == {"target_angle": "left"}
+    assert check_req.call_args.kwargs["timeout"] == (5, 60)
+

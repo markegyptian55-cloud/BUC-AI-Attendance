@@ -216,3 +216,107 @@ def test_complete_admin_lecturer_attendance_and_edge_case_flow(e2e_client, monke
     missing_recognition = api.post("/api/sessions/99999/recognize", headers=lecturer_headers,
                                    files={"photos": ("room.jpg", b"image", "image/jpeg")})
     assert missing_recognition.status_code == 404
+
+
+def test_unmocked_matcher_and_vector_cache_multi_photo_e2e(e2e_client, monkeypatch):
+    """Exercise HTTP -> SQLite -> real VectorCache -> real NumPy matcher without mocking matcher."""
+    api, testing_session, lecturer_id, _ = e2e_client
+    try:
+        from backend.app.services import matcher as matcher_module
+    except ModuleNotFoundError:
+        from app.services import matcher as matcher_module
+
+    fresh_cache = matcher_module.VectorCache()
+    monkeypatch.setattr(matcher_module, "vector_cache", fresh_cache)
+    monkeypatch.setattr(faces_router, "vector_cache", fresh_cache)
+
+    v1 = np.zeros(512, dtype=np.float32)
+    v1[0] = 1.0
+    v2 = np.zeros(512, dtype=np.float32)
+    v2[1] = 1.0
+    v_stranger = np.zeros(512, dtype=np.float32)
+    v_stranger[2] = 1.0
+
+    admin_headers = _login(api, "admin")
+    lecturer_headers = _login(api, "lecturer1")
+    s1_res = api.post("/api/students", headers=admin_headers, json={
+        "student_code": "BUC-REAL-01", "full_name": "Real Match One",
+        "level": "3", "group_name": "A", "consent": True,
+    })
+    assert s1_res.status_code == 200, s1_res.text
+    s1 = s1_res.json()
+    s2_res = api.post("/api/students", headers=admin_headers, json={
+        "student_code": "BUC-REAL-02", "full_name": "Real Match Two",
+        "level": "3", "group_name": "A", "consent": True,
+    })
+    assert s2_res.status_code == 200, s2_res.text
+    s2 = s2_res.json()
+
+    course_res = api.post("/api/courses", headers=admin_headers, json={
+        "code": "CS409", "name": "Real Matcher Integration", "lecturer_id": lecturer_id,
+    })
+    assert course_res.status_code == 200, course_res.text
+    course = course_res.json()
+    assert api.put(
+        f"/api/courses/{course['id']}/students",
+        headers=admin_headers,
+        json={"student_ids": [s1["id"], s2["id"]]},
+    ).status_code == 200
+
+    # Enroll S1 with v1 while letting real VectorCache invalidate/reload against testing_session.
+    monkeypatch.setattr(faces_router, "extract_embedding", lambda face: getattr(face, "vec", v1))
+    monkeypatch.setattr(faces_router, "detect_faces", lambda image: [type("F", (), {"vec": image})()])
+    monkeypatch.setattr(faces_router, "decode_image", lambda content: v1 if b"s1" in content else v2)
+
+    enroll1 = api.post(
+        f"/api/students/{s1['id']}/faces",
+        headers=admin_headers,
+        files={f"{a}_photo": (f"{a}.jpg", f"s1-{a}".encode(), "image/jpeg") for a in ("front", "left", "right")},
+    )
+    assert enroll1.status_code == 200, enroll1.text
+
+    # Configure real sessions_router matcher & cache (no mock on match_faces_against_roster!).
+    monkeypatch.setattr(sessions_router, "decode_image", lambda content: content)
+    monkeypatch.setattr(sessions_router, "detect_faces", lambda content: (
+        [("v1", v1), ("stranger", v_stranger)] if content == b"photo_a"
+        else [("v1", v1)] if content == b"photo_b"
+        else [("v1", v1), ("v2", v2)]
+    ))
+    monkeypatch.setattr(sessions_router, "extract_embedding", lambda face: face[1])
+    monkeypatch.setattr(sessions_router, "estimate_yaw", lambda _face: 0.0)
+    monkeypatch.setattr(sessions_router, "classify_pose_angle", lambda _yaw: "front")
+
+    sess = api.post(f"/api/courses/{course['id']}/sessions", headers=lecturer_headers).json()
+    res = api.post(
+        f"/api/sessions/{sess['id']}/recognize",
+        headers=lecturer_headers,
+        files=[
+            ("photos", ("a.jpg", b"photo_a", "image/jpeg")),
+            ("photos", ("b.jpg", b"photo_b", "image/jpeg")),
+        ],
+    )
+    assert res.status_code == 200, res.text
+    payload = res.json()
+    assert [r["student_id"] for r in payload["recognized_students"]] == [s1["id"]]
+    assert payload["recognized_students"][0]["confidence"] == pytest.approx(1.0)
+    assert [a["id"] for a in payload["absent_students"]] == [s2["id"]]
+    assert payload["unknown_faces_count"] == 1
+
+    # Enroll S2 afterward: real cache invalidation must pick up S2 immediately!
+    enroll2 = api.post(
+        f"/api/students/{s2['id']}/faces",
+        headers=admin_headers,
+        files={f"{a}_photo": (f"{a}.jpg", f"s2-{a}".encode(), "image/jpeg") for a in ("front", "left", "right")},
+    )
+    assert enroll2.status_code == 200, enroll2.text
+
+    res2 = api.post(
+        f"/api/sessions/{sess['id']}/recognize",
+        headers=lecturer_headers,
+        files=[("photos", ("c.jpg", b"photo_both", "image/jpeg"))],
+    )
+    assert res2.status_code == 200, res2.text
+    payload2 = res2.json()
+    assert {r["student_id"] for r in payload2["recognized_students"]} == {s1["id"], s2["id"]}
+    assert payload2["absent_students"] == []
+    assert payload2["unknown_faces_count"] == 0

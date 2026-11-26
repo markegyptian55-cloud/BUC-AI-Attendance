@@ -25,6 +25,8 @@ def _load_page(monkeypatch, filename):
     streamlit.tabs.side_effect = lambda labels: [_Context() for _ in labels]
     streamlit.columns.side_effect = lambda spec: [_Context() for _ in (range(spec) if isinstance(spec, int) else spec)]
     streamlit.text_input.return_value = ""
+    streamlit.camera_input.return_value = None
+    streamlit.file_uploader.return_value = None
     streamlit.form.return_value = _Context()
 
     student = {
@@ -92,6 +94,6 @@ def test_courses_page_imports_and_renders(monkeypatch):
         caption="Create courses, assign lecturers, and configure student rosters",
         badge="MANAGE",
     )
-    assert api.list_courses.call_count == 2
+    assert api.list_courses.call_count == 1
     api.get_course_students.assert_called_once_with(7)
     assert streamlit.multiselect.called

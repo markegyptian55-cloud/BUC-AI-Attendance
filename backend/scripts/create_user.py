@@ -16,11 +16,11 @@ for p in [str(project_root), str(backend_dir)]:
 try:
     from backend.app.db import engine, SessionLocal, Base
     from backend.app.models import User
-    from backend.app.auth import hash_password, verify_password
+    from backend.app.auth import hash_password
 except ModuleNotFoundError:
     from app.db import engine, SessionLocal, Base
     from app.models import User
-    from app.auth import hash_password, verify_password
+    from app.auth import hash_password
 
 DEFAULT_USERS = (
     ("admin", "admin123", "System Administrator", "admin"),
@@ -32,7 +32,7 @@ def create_user(db, username: str, password: str, full_name: str, role: str) -> 
     """Create one user, safely handling duplicate usernames from concurrent runs."""
     existing = db.query(User).filter(User.username == username).first()
     if existing is not None:
-        print(f"User '{username}' already exists. Skipping or updating.")
+        print(f"User '{username}' already exists. Skipping.")
         return False
 
     db.add(
@@ -53,7 +53,7 @@ def create_user(db, username: str, password: str, full_name: str, role: str) -> 
         # check at once. Report the concurrent winner without hiding other DB errors.
         existing = db.query(User).filter(User.username == username).first()
         if existing is not None:
-            print(f"User '{username}' already exists. Skipping or updating.")
+            print(f"User '{username}' already exists. Skipping.")
             return False
         raise
 

@@ -12,22 +12,20 @@ try:
     from .config import settings
     from .db import get_db
     from .models import User
-    from .schemas import TokenData
 except (ImportError, ValueError):
     try:
         from backend.app.config import settings
         from backend.app.db import get_db
         from backend.app.models import User
-        from backend.app.schemas import TokenData
     except ModuleNotFoundError:
         from app.config import settings
         from app.db import get_db
         from app.models import User
-        from app.schemas import TokenData
 
 
 try:
     from pwdlib import PasswordHash
+    from pwdlib.exceptions import PwdlibError
     from pwdlib.hashers.argon2 import Argon2Hasher
 
     _password_hash = PasswordHash((Argon2Hasher(),))
@@ -40,12 +38,12 @@ try:
         """Return whether a plaintext password matches its Argon2id hash."""
         try:
             return _password_hash.verify(plain_password, hashed_password)
-        except (ValueError, TypeError):
+        except (PwdlibError, ValueError, TypeError):
             return False
 
 except ImportError:
     from argon2 import PasswordHasher
-    from argon2.exceptions import InvalidHashError, VerifyMismatchError
+    from argon2.exceptions import Argon2Error, InvalidHashError, VerifyMismatchError
 
     _password_hasher = PasswordHasher()
 
@@ -57,12 +55,18 @@ except ImportError:
         """Return whether a plaintext password matches its Argon2id hash."""
         try:
             return _password_hasher.verify(hashed_password, plain_password)
-        except (VerifyMismatchError, InvalidHashError, ValueError, TypeError):
+        except (VerifyMismatchError, InvalidHashError, Argon2Error, ValueError, TypeError):
             return False
 
 
+_DUMMY_PASSWORD_HASH = hash_password("__attendance_ai_timing_dummy__")
 ALGORITHM = "HS256"
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+
+def dummy_verify_password(plain_password: str) -> bool:
+    """Run constant-time Argon2 verification when a username is absent."""
+    return verify_password(plain_password, _DUMMY_PASSWORD_HASH)
 
 
 def create_access_token(
@@ -83,7 +87,12 @@ def create_access_token(
 def decode_access_token(token: str) -> dict:
     """Validate and decode an access token, returning a consistent 401 on failure."""
     try:
-        return jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+        return jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub"]},
+        )
     except jwt.PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -129,4 +138,3 @@ def require_role(*allowed_roles: str):
         return current_user
 
     return role_checker
-

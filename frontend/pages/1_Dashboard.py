@@ -39,10 +39,10 @@ ui.metric_cards([
 st.markdown("### Quick Actions")
 col1, col2 = st.columns([1.5, 4])
 with col1:
-    if st.button("🚀 Take Attendance Now", type="primary", use_container_width=True):
+    if st.button("🚀 Take Attendance Now", type="primary", width="stretch"):
         st.switch_page("pages/5_Take_Attendance.py")
 with col2:
-    if st.button("📊 View Full Reports", use_container_width=True):
+    if st.button("📊 View Full Reports", width="stretch"):
         st.switch_page("pages/6_Reports.py")
 
 st.markdown("### Active Courses")
@@ -55,6 +55,6 @@ if courses:
         }
         for course in courses
     ]
-    st.dataframe(rows, use_container_width=True, hide_index=True)
+    st.dataframe(rows, width="stretch", hide_index=True)
 else:
     st.info("No courses assigned yet. Contact your department administrator.")

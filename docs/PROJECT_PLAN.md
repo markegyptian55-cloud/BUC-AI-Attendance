@@ -62,11 +62,12 @@ F:\projects\BUC AI Attendance\
 │   │   ├── auth.py              # Argon2 password hash, JWT tokens, require_role
 │   │   ├── routers/
 │   │   │   ├── __init__.py
-│   │   │   ├── auth.py          # /api/auth/login, /api/auth/me, /api/health
-│   │   │   ├── students.py      # /api/students CRUD, /api/faces/check, /api/students/{id}/faces
-│   │   │   ├── courses.py       # /api/courses, /api/courses/{id}/students (roster)
-│   │   │   ├── sessions.py      # /api/courses/{id}/sessions, /recognize, /attendance
-│   │   │   └── reports.py       # /api/courses/{id}/report (JSON & CSV export)
+│   │   │   ├── auth.py          # /api/auth/login, /api/auth/login-json, /api/auth/me, /api/users, /api/health
+│   │   │   ├── students.py      # /api/students CRUD
+│   │   │   ├── faces.py         # /api/faces/check, /api/students/{id}/faces
+│   │   │   ├── courses.py       # /api/courses CRUD & /api/courses/{id}/students (roster)
+│   │   │   ├── sessions.py      # /api/courses/{id}/sessions, /close, /recognize, /attendance
+│   │   │   └── reports.py       # /api/courses/{id}/report & /report/csv
 │   │   └── services/
 │   │       ├── __init__.py
 │   │       ├── face_engine.py   # InsightFace SCRFD + ArcFace singleton
@@ -74,10 +75,8 @@ F:\projects\BUC AI Attendance\
 │   │       └── matcher.py       # In-memory vector matrix, roster filter, greedy 1-to-1
 │   ├── scripts/
 │   │   ├── create_user.py       # CLI admin & lecturer seeder
-│   │   └── evaluate_accuracy.py # Threshold tuning (0.30 to 0.80 sweep)
-│   ├── tests/
-│   │   ├── test_matcher.py      # Unit tests for vector matching & assignment
-│   │   └── test_quality.py      # Unit tests for image quality gates
+│   │   └── generate_tutorial_video.py # Narrated tutorial walkthrough video generator
+│   ├── tests/                   # 19 pytest modules (unit, API integration, AppTest UI & E2E)
 │   └── requirements.txt
 ├── frontend/
 │   ├── .streamlit/
@@ -93,11 +92,14 @@ F:\projects\BUC AI Attendance\
 │   │   ├── 5_Take_Attendance.py # 3-step wizard (Photos -> Review Table -> Save)
 │   │   └── 6_Reports.py         # Attendance percentage table & CSV export
 │   └── requirements.txt
-├── data/                        # Local SQLite DB & test images (git-ignored)
+├── data/                        # Local SQLite DB & demo state
 ├── .env.example
 ├── .gitignore
 ├── AGENTS.md                    # Ironclad engineering rules & adversarial defenses
-└── PROJECT_PLAN.md              # This master step-by-step implementation plan
+├── LICENSE
+├── pyproject.toml
+├── README.md
+└── docs/PROJECT_PLAN.md         # This master step-by-step implementation plan
 ```
 
 ---
@@ -111,9 +113,10 @@ The database consists of 7 tables stored in a single local file (`data/attendanc
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
+    hashed_password TEXT NOT NULL,
     full_name TEXT NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('admin', 'lecturer'))
+    role TEXT NOT NULL CHECK(role IN ('admin', 'lecturer')),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- 2. Students Master Registry
@@ -174,26 +177,35 @@ CREATE TABLE attendance_records (
 
 ## 4. Complete API Endpoint Specifications
 
-All endpoints are hosted under `/api` on `http://127.0.0.1:8000`. Authenticated routes require `Authorization: Bearer <token>`.
+All API endpoints are hosted under `/api` on `http://127.0.0.1:8000` (with a service discovery root at `GET /`). Authenticated routes require `Authorization: Bearer <token>`.
 
 | Method | Endpoint | Access Role | Description |
 |---|---|---|---|
-| `POST` | `/api/auth/login` | Public | Form login returning 8-hour JWT access token |
+| `GET` | `/` | Public | Service metadata, version, and docs/health links |
+| `POST` | `/api/auth/login` | Public | OAuth2 form login returning 8-hour JWT access token |
+| `POST` | `/api/auth/login-json` | Public | JSON credentials login returning 8-hour JWT access token |
 | `GET` | `/api/auth/me` | Logged in | Returns authenticated user profile |
-| `GET` | `/api/health` | Public | System status, model loading state, cached vector count |
-| `GET` | `/api/students` | Admin, Lecturer | List students with face enrollment status |
+| `GET` | `/api/users` | Admin | List registered accounts (optional `role` filter) |
+| `GET` | `/api/health` | Public | System status (`healthy` / `degraded`), model state, cached vectors, DB probe |
+| `GET` | `/api/students` | Admin, Lecturer | List students with search/level/group filters and face count |
 | `POST` | `/api/students` | Admin | Register new student profile (requires consent) |
 | `DELETE` | `/api/students/{id}` | Admin | Delete student and cascade delete embeddings |
-| `POST` | `/api/faces/check` | Admin | Test photo quality, face count, and head orientation |
-| `POST` | `/api/students/{id}/faces`| Admin | Submit 3 photos (front, left, right) for enrollment |
+| `POST` | `/api/faces/check` | Admin | Test photo quality, face count, dimensions, sharpness, and yaw |
+| `POST` | `/api/students/{id}/faces`| Admin | Submit 3 same-identity photos (front, left, right) for enrollment |
 | `DELETE` | `/api/students/{id}/faces`| Admin | Clear face embeddings for student |
 | `GET` | `/api/courses` | Admin, Lecturer | List courses (Admin: all, Lecturer: owned) |
 | `POST` | `/api/courses` | Admin | Create new course assigned to a lecturer |
+| `DELETE` | `/api/courses/{id}` | Admin | Delete course and cascade associated rosters/sessions |
 | `PUT` | `/api/courses/{id}/students` | Admin | Replace course enrollment roster |
-| `POST` | `/api/courses/{id}/sessions` | Lecturer | Open new attendance session for lecture |
-| `POST` | `/api/sessions/{id}/recognize` | Lecturer | Submit 1–5 photos; returns recognized, absent, unknown |
-| `PUT` | `/api/sessions/{id}/attendance`| Lecturer | Commit reviewed attendance records; close session |
-| `GET` | `/api/courses/{id}/report` | Admin, Lecturer | Attendance percentages and downloadable CSV |
+| `GET` | `/api/courses/{id}/students` | Admin, Lecturer | List enrolled roster students for course |
+| `POST` | `/api/courses/{id}/sessions` | Lecturer, Admin | Open or reuse active open attendance session for course |
+| `GET` | `/api/courses/{id}/sessions` | Lecturer, Admin | List attendance sessions for course |
+| `GET` | `/api/sessions/{id}` | Lecturer, Admin | Retrieve single session details |
+| `POST` | `/api/sessions/{id}/close` | Lecturer, Admin | Explicitly close an open attendance session |
+| `POST` | `/api/sessions/{id}/recognize` | Lecturer, Admin | Submit 1–5 photos; returns recognized, absent, unknown |
+| `PUT` | `/api/sessions/{id}/attendance`| Lecturer, Admin | Atomically commit reviewed attendance records and close session |
+| `GET` | `/api/courses/{id}/report` | Admin, Lecturer | Attendance percentages per student (JSON) |
+| `GET` | `/api/courses/{id}/report/csv` | Admin, Lecturer | Formula-safe BOM CSV download of course attendance report |
 
 ---
 
@@ -258,13 +270,13 @@ All endpoints are hosted under `/api` on `http://127.0.0.1:8000`. Authenticated 
 - [x] **Step 4.5:** Implement `backend/app/routers/reports.py`:
   - `GET /api/courses/{id}/report` (attendance percentage per student and streaming CSV export).
 - [x] **Step 4.6:** Wire routers into `backend/app/main.py` with lifespan model loader and CORS.
-- [x] **Verification:** Start Uvicorn and verify all 16 endpoints appear in `http://127.0.0.1:8000/docs`.
+- [x] **Verification:** Start Uvicorn and verify all 24 `/api/*` endpoints (+ root `/`) appear in `http://127.0.0.1:8000/docs`.
 
 ---
 
 ### Phase 5: Streamlit Frontend Client (~50 mins)
 - [x] **Step 5.1:** Implement `frontend/.streamlit/config.toml`: Official brand theme settings (warm linen `#F7F5EF`, primary terracotta `#B5570B`, deep navy `#14213D`).
-- [x] **Step 5.2:** Implement `frontend/api_client.py`: Centralized HTTP caller wrapping all 16 endpoints with token management and error formatting.
+- [x] **Step 5.2:** Implement `frontend/api_client.py`: Centralized HTTP caller wrapping backend API endpoints with token management, timeouts, `401` auto-logout, and error formatting.
 - [x] **Step 5.3:** Implement `frontend/ui.py`: Shared UI components and CSS injection engine matching Slides 08 & 09 (`page_header`, `step_wizard`, `metric_cards`, `confidence_bar_html`, `sidebar_profile`, `show_error`, `show_success`).
 - [x] **Step 5.4:** Implement `frontend/Home.py`: Login card, JWT storage in `st.session_state`, and role-based dynamic navigation via `st.navigation`.
 - [x] **Step 5.5 (Star Feature):** Implement `frontend/pages/5_Take_Attendance.py`: 3-step wizard (Step 1: Photos $\rightarrow$ Step 2: Review Table matching Slide 09 mockup $\rightarrow$ Step 3: Save & Summary).

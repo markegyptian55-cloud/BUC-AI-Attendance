@@ -191,3 +191,31 @@ def test_non_admin_cannot_check_enroll_or_revoke(client):
     payload = {f"{angle}_photo": (f"{angle}.jpg", image_bytes(), "image/jpeg") for angle in ("front", "left", "right")}
     assert api.post(f"/api/students/{student_id}/faces", files=payload).status_code == 403
     assert api.delete(f"/api/students/{student_id}/faces").status_code == 403
+
+
+def test_enrollment_rejects_different_identities_across_poses(client, monkeypatch):
+    api, _, testing_session = client
+    student_id = make_student(testing_session)
+    monkeypatch.setattr(faces_router, "check_image_quality", lambda image, target_angle=None: valid_result())
+    monkeypatch.setattr(faces_router, "detect_faces", lambda image: [object()])
+    ortho_vectors = iter([
+        np.eye(1, 512, 0, dtype=np.float32).reshape(-1),
+        np.eye(1, 512, 1, dtype=np.float32).reshape(-1),
+        np.eye(1, 512, 2, dtype=np.float32).reshape(-1),
+    ])
+    monkeypatch.setattr(faces_router, "extract_embedding", lambda face: next(ortho_vectors))
+    payload = {f"{angle}_photo": (f"{angle}.jpg", image_bytes(), "image/jpeg") for angle in ("front", "left", "right")}
+    resp = api.post(f"/api/students/{student_id}/faces", files=payload)
+    assert resp.status_code == 400
+    assert "same person" in resp.json()["detail"].lower()
+
+
+def test_empty_and_oversized_upload_errors_are_structured(client, monkeypatch):
+    api, _, _ = client
+    r_empty = api.post("/api/faces/check", files={"file": ("empty.jpg", b"", "image/jpeg")})
+    assert r_empty.status_code == 400
+
+    monkeypatch.setattr(faces_router.read_upload_bounded.__globals__["settings"], "MAX_UPLOAD_MB", 1)
+    too_big = b"0" * (1024 * 1024 + 32)
+    r_big = api.post("/api/faces/check", files={"file": ("big.jpg", too_big, "image/jpeg")})
+    assert r_big.status_code == 413

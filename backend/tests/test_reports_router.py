@@ -134,3 +134,33 @@ def test_admin_access_any_course_report(client):
     response = api.get(f"/api/courses/{ids['course']}/report")
     assert response.status_code == 200
     assert response.json()["course_code"] == "CS101"
+
+
+def test_csv_formula_neutralization_and_excused_sessions(client):
+    api, _, testing_session, ids = client
+    with testing_session() as db:
+        s3 = models.Student(
+            student_code="=1+1",
+            full_name="@SUM(A1:A2)",
+            level="2",
+            group_name="A",
+            consent_at=datetime.now(timezone.utc),
+        )
+        db.add(s3)
+        db.flush()
+        db.add(models.CourseStudent(course_id=ids["course"], student_id=s3.id))
+        sessions = db.query(models.Session).filter_by(course_id=ids["course"], status="closed").all()
+        db.add_all([
+            models.AttendanceRecord(session_id=sessions[0].id, student_id=s3.id, status="present", source="manual"),
+            models.AttendanceRecord(session_id=sessions[1].id, student_id=s3.id, status="excused", source="manual"),
+        ])
+        db.commit()
+
+    rep = api.get(f"/api/courses/{ids['course']}/report").json()
+    stat = next(s for s in rep["students"] if s["student_code"] == "=1+1")
+    assert stat["excused_sessions"] == 1
+    assert stat["attendance_percentage"] == 100.0
+
+    csv_resp = api.get(f"/api/courses/{ids['course']}/report/csv")
+    csv_text = csv_resp.content.decode("utf-8-sig")
+    assert "'=1+1,'@SUM(A1:A2),2,1,100.0" in csv_text

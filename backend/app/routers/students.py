@@ -5,30 +5,35 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 try:
     from ..auth import require_role
     from ..db import get_db
-    from ..models import Student, FaceEmbedding, User
+    from ..models import FaceEmbedding, Student, User
     from ..schemas import StudentCreate, StudentOut
     from ..services.matcher import vector_cache
 except (ImportError, ValueError):
     try:
         from backend.app.auth import require_role
         from backend.app.db import get_db
-        from backend.app.models import Student, FaceEmbedding, User
+        from backend.app.models import FaceEmbedding, Student, User
         from backend.app.schemas import StudentCreate, StudentOut
         from backend.app.services.matcher import vector_cache
     except ModuleNotFoundError:
         from app.auth import require_role
         from app.db import get_db
-        from app.models import Student, FaceEmbedding, User
+        from app.models import FaceEmbedding, Student, User
         from app.schemas import StudentCreate, StudentOut
         from app.services.matcher import vector_cache
 
 
 router = APIRouter(prefix="/api", tags=["students"])
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 @router.get("/students", response_model=List[StudentOut])
@@ -45,10 +50,13 @@ def list_students(
         .outerjoin(FaceEmbedding, FaceEmbedding.student_id == Student.id)
         .group_by(Student.id)
     )
-    if search:
-        pattern = f"%{search}%"
+    if search and search.strip():
+        pattern = f"%{_escape_like(search.strip())}%"
         query = query.filter(
-            or_(Student.student_code.ilike(pattern), Student.full_name.ilike(pattern))
+            or_(
+                Student.student_code.ilike(pattern, escape="\\"),
+                Student.full_name.ilike(pattern, escape="\\"),
+            )
         )
     if level:
         query = query.filter(Student.level == level)
@@ -102,7 +110,14 @@ def create_student(
         consent_at=datetime.now(timezone.utc),
     )
     db.add(student)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Student code '{student_in.student_code}' is already registered.",
+        ) from exc
     db.refresh(student)
     return StudentOut(
         id=student.id,

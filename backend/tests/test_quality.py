@@ -143,3 +143,34 @@ def test_check_image_quality_counts(monkeypatch, faces, message):
     assert result.is_valid is False
     assert message in result.message
     assert result.face_count == len(faces)
+
+
+def test_classify_yaw_angle_boundaries():
+    assert quality.classify_yaw_angle(12.0) == "front"
+    assert quality.classify_yaw_angle(-12.0) == "front"
+    assert quality.classify_yaw_angle(12.1) == "unknown"
+    assert quality.classify_yaw_angle(19.9) == "unknown"
+    assert quality.classify_yaw_angle(20.0) == "left"
+    assert quality.classify_yaw_angle(65.0) == "left"
+    assert quality.classify_yaw_angle(65.1) == "unknown"
+    assert quality.classify_yaw_angle(-20.0) == "right"
+    assert quality.classify_yaw_angle(-65.0) == "right"
+    assert quality.classify_yaw_angle(-65.1) == "unknown"
+    assert quality.classify_yaw_angle(float("nan")) == "unknown"
+
+
+def test_assess_face_quality_nan_bbox_and_telemetry(monkeypatch):
+    monkeypatch.setattr(quality, "estimate_yaw", lambda face: 0.0)
+
+    good = quality.assess_face_quality(_checkerboard(), _face(bbox=(20, 20, 140, 140)), target_angle="front")
+    assert good.is_valid is True
+    assert good.face_width == 120
+    assert good.face_height == 120
+    assert good.blur_score is not None and good.blur_score >= 50.0
+    assert good.brightness_score is not None
+    assert good.yaw == pytest.approx(0.0)
+
+    bad = quality.assess_face_quality(_checkerboard(), _face(bbox=(np.nan, 20, 140, 140)), target_angle="front")
+    assert bad.is_valid is False
+    assert bad.size_ok is False
+    assert "Face bounding box is invalid" in bad.message

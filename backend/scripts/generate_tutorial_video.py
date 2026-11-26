@@ -21,7 +21,7 @@ import edge_tts
 from moviepy import ImageClip, AudioFileClip, concatenate_videoclips
 
 # Project paths
-PROJECT_ROOT = Path(r"F:\projects\BUC AI Attendance")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE_DIR = PROJECT_ROOT / "docs" / "evidence"
 TEMP_DIR = PROJECT_ROOT / "data" / "video_temp"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -36,15 +36,27 @@ COLOR_WHITE = (255, 255, 255)
 COLOR_GOLD = (234, 179, 8)
 COLOR_WARM_WHITE = (247, 245, 239)
 
-FONT_PATH_TAHOMA = "C:/Windows/Fonts/tahoma.ttf"
-FONT_PATH_BOLD = "C:/Windows/Fonts/tahomabd.ttf"
-if not os.path.exists(FONT_PATH_BOLD):
-    FONT_PATH_BOLD = FONT_PATH_TAHOMA
 
-font_title = ImageFont.truetype(FONT_PATH_BOLD, 36)
-font_badge = ImageFont.truetype(FONT_PATH_BOLD, 28)
-font_subtitle = ImageFont.truetype(FONT_PATH_TAHOMA, 28)
-font_brand = ImageFont.truetype(FONT_PATH_BOLD, 28)
+def _load_font(candidates: list[str], size: int):
+    for path in candidates:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+font_title = _load_font(
+    ["C:/Windows/Fonts/tahomabd.ttf", "C:/Windows/Fonts/tahoma.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
+    36,
+)
+font_badge = _load_font(
+    ["C:/Windows/Fonts/tahomabd.ttf", "C:/Windows/Fonts/tahoma.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
+    28,
+)
+font_subtitle = _load_font(
+    ["C:/Windows/Fonts/tahoma.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
+    28,
+)
+font_brand = font_badge
 
 SLIDES_CONFIG = [
     {
@@ -231,19 +243,28 @@ async def main():
 
     print("\nConcatenating all clips...")
     final_video = concatenate_videoclips(clips, method="compose")
+    try:
+        print(f"\nRendering final video to: {OUTPUT_VIDEO}")
+        print(f"Total duration: {final_video.duration:.1f} seconds (~{final_video.duration/60:.1f} minutes)")
 
-    print(f"\nRendering final video to: {OUTPUT_VIDEO}")
-    print(f"Total duration: {final_video.duration:.1f} seconds (~{final_video.duration/60:.1f} minutes)")
-    
-    final_video.write_videofile(
-        str(OUTPUT_VIDEO),
-        fps=24,
-        codec="libx264",
-        audio_codec="aac",
-        preset="medium",
-        bitrate="4000k",
-        logger="bar"
-    )
+        final_video.write_videofile(
+            str(OUTPUT_VIDEO),
+            fps=24,
+            codec="libx264",
+            audio_codec="aac",
+            preset="medium",
+            bitrate="4000k",
+            logger="bar",
+        )
+    finally:
+        final_video.close()
+        for clip in clips:
+            try:
+                if clip.audio is not None:
+                    clip.audio.close()
+                clip.close()
+            except Exception:
+                pass
 
     print("\n" + "=" * 60)
     print(f"SUCCESS! Tutorial video generated at:\n{OUTPUT_VIDEO}")

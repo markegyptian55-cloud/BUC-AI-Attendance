@@ -51,3 +51,19 @@ def test_ui_module_imports_and_html_helpers_render(monkeypatch):
     assert all("metric-card" in call.args[0] for call in streamlit.markdown.call_args_list[-2:])
     assert all(column.__enter__.called for column in columns[:2])
 
+
+def test_confidence_bar_guards_nan_and_header_css_keeps_mobile_nav(monkeypatch):
+    ui, _, _ = load_ui_module(monkeypatch)
+    nan_html = ui.confidence_bar_html(float("nan"))
+    assert "0%" in nan_html
+    assert "width:0%" in nan_html
+    assert 'aria-valuenow="0"' in nan_html
+    assert "width:100%" not in nan_html
+    assert ">100%<" not in nan_html
+    assert "nan" not in nan_html.lower()
+
+    ui.inject_custom_css()
+    css_call = sys.modules["streamlit"].markdown.call_args_list[-1].args[0]
+    assert '[data-testid="stHeader"]' not in css_call
+    assert "enableCORS = true" in (FRONTEND / ".streamlit" / "config.toml").read_text(encoding="utf-8")
+
