@@ -362,3 +362,25 @@ The engineering process applied proactive defensive design against real-world fa
 
 ### 3. Vibe Coding with Rigor
 While modern "vibe coding" often connotes rapid, untested prototyping, our methodology combines rapid agent-assisted generation with **mathematical rigor, adversarial security/UI auditing, test-driven validation (100 passing tests), and zero tolerance for technical debt**. Every single module was verified through empirical terminal runs, SQLite WAL stress tests, and headless Chromium E2E checks.
+
+
+---
+
+## 🚀 Part 2 (`v2.0`): BUC Smart Campus Edge Vision & Cloud Access Control Platform
+
+In addition to the standalone Part 1 workstation system (`backend/` + `frontend/`), **Part 2** introduces an installable, offline-capable Next.js 16 Progressive Web App (`web/`) backed by **Supabase Postgres + pgvector HNSW** (`supabase/`) and optional campus RTSP workers (`edge-worker/`), running InsightFace & YOLO inference directly in the user's mobile or desktop browser (`onnxruntime-web`) with zero GPU server dependencies.
+
+### Part 2 Architecture Highlights
+
+- **Tiny In-Browser Edge AI (`15.40 MB` Core / `25.55 MB` Full):**
+  - `det_500m.onnx` (`2.41 MB` SCRFD-500M detector) + `w600k_mbf.onnx` (`12.99 MB` MobileFaceNet embedder) + optional `yolo11n.onnx` (`10.15 MB` body crossing tracker) cached cleanly offline in the browser via native `CacheFirst` Service Worker (`web/public/sw.js`).
+  - Closed-form 2D Umeyama similarity alignment (`web/src/lib/vision/aligner.ts`) verified at **`0.998013` cosine similarity parity** against Python InsightFace.
+- **Offline Gate Mode & Encrypted Vault:**
+  - Campus operators download a scoped biometric & schedule pack encrypted at rest in `IndexedDB` with a non-extractable Web Crypto **`AES-GCM-256`** key (`web/src/lib/offline/`).
+  - Entry & exit crossings work completely offline, queuing idempotent events (`idempotency_key`) that sync chronologically on reconnect.
+- **Four Role Portals (`web/src/app/`):**
+  - `/operator` — Main Campus Gate & Lecture Hall Door scanner, ByteTrack virtual crossing line, **University ID Card provisional 24h registration** (`Web Speech API` voice dictation + `tesseract.js` OCR + 3+ face angles).
+  - `/student` & `/student/enroll` — Guided 5-angle capture under Egypt PDP Law No. 151/2020 consent, **60-seat smart course allocator** (auto-routing overflow to alternate sections), 100-point attendance & tiered `yellow/red/black` warning ledger, and 1-click biometric wipe.
+  - `/teacher` — Realtime attendance table via Supabase CDC, uncertain (`0.50–0.60`) audit queue, audited overrides, and formula-safe CSV export.
+  - `/admin` — Realtime provisional & pending approval console with 60-second signed private image URLs, explicit gate-visible suspension/rejection reasons, **Human-in-the-Loop Access Dispute resolution**, and immutable `audit_logs`.
+- **Optional Campus RTSP Worker (`edge-worker/`):** Reuses Python `insightface` + 2D line crossing writing straight to Supabase `match_and_record_crossing` RPC for fixed classroom corridor IP cameras.

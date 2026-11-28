@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+:root {
+  /* Locked BUC Warm-Linen Academic Palette */
+  --bg-page: #F7F5EF;
+  --bg-card: #FFFDF8;
+  --bg-alt: #EDE7DA;
+  --border-subtle: #E4DFD3;
+  --border-strong: #D8D1C3;
+  --ink-navy: #14213D;
+  --ink-slate: #3E4A5C;
+  --ink-muted: #5E6878;
+  --brand-primary: #B5570B;
+  --brand-primary-hover: #994606;
+  --brand-amber: #F29B4A;
+  --focus-ring: #2563A8;
+  --status-success: #065F46;
+  --status-success-bg: #ECFDF5;
+  --status-warning: #92400E;
+  --status-warning-bg: #FEF3C7;
+  --status-danger: #991B1B;
+  --status-danger-bg: #FEF2F2;
+}
+
+@theme inline {
+  --font-sans: var(--font-ibm-plex-sans), "Cairo", system-ui, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), monospace;
+  --color-buc-linen: #F7F5EF;
+  --color-buc-ivory: #FFFDF8;
+  --color-buc-sandstone: #EDE7DA;
+  --color-buc-navy: #14213D;
+  --color-buc-slate: #3E4A5C;
+  --color-buc-muted: #5E6878;
+  --color-buc-amber: #B5570B;
+  --color-buc-amber-hover: #994606;
+  --color-buc-gold: #F29B4A;
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--ink-navy);
+  min-height: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.buc-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgba(20, 33, 61, 0.04);
+}
+
+.buc-btn-primary {
+  background-color: var(--brand-primary);
+  color: #FFFFFF;
+  font-weight: 600;
+  border-radius: 10px;
+  transition: background-color 150ms ease, transform 100ms ease;
+}
+
+.buc-btn-primary:hover:not(:disabled) {
+  background-color: var(--brand-primary-hover);
+}
+
+.buc-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.buc-btn-secondary {
+  background-color: var(--bg-alt);
+  color: var(--ink-navy);
+  border: 1px solid var(--border-strong);
+  font-weight: 600;
+  border-radius: 10px;
+}
+
+.buc-btn-secondary:hover:not(:disabled) {
+  background-color: #E5DEC9;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

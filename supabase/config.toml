@@ -1,0 +1,10 @@
+project_id = "tmhgxqnzlszjuhuxbcem"
+
+[api]
+enabled = true
+schemas = ["public", "storage"]
+max_rows = 1000
+
+[storage]
+enabled = true
+file_size_limit = "5MiB"

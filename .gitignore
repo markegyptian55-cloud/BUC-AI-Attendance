@@ -42,3 +42,13 @@ data/video_temp/
 Thumbs.db
 .DS_Store
 *.log
+
+# Next.js Web App & Playwright artifacts
+web/node_modules/
+web/.next/
+web/out/
+web/public/ort/
+web/test-results/
+web/playwright-report/
+.vercel/
+edge-worker/.venv/
