@@ -8,11 +8,11 @@ test.describe('BUC Smart Campus E2E Production Verification', () => {
 
     const detRes = await request.get('/models/det_500m.onnx');
     expect(detRes.status()).toBe(200);
-    expect(Number(detRes.headers()['content-length'])).toBeGreaterThan(2_000_000);
+    expect((await detRes.body()).byteLength).toBeGreaterThan(2_000_000);
 
     const embRes = await request.get('/models/w600k_mbf.onnx');
     expect(embRes.status()).toBe(200);
-    expect(Number(embRes.headers()['content-length'])).toBeGreaterThan(10_000_000);
+    expect((await embRes.body()).byteLength).toBeGreaterThan(10_000_000);
 
     const swRes = await request.get('/sw.js');
     expect(swRes.status()).toBe(200);
