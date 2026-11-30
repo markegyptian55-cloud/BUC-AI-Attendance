@@ -2,7 +2,14 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import type { Database } from '@/types/supabase';
 
-const PUBLIC_PATHS = ['/login', '/auth/callback', '/manifest.webmanifest', '/sw.js', '/icon.svg'];
+const PUBLIC_PATHS = [
+  '/login',
+  '/api/login-config',
+  '/auth/callback',
+  '/manifest.webmanifest',
+  '/sw.js',
+  '/icon.svg',
+];
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {

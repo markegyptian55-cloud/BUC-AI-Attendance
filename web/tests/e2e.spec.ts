@@ -20,6 +20,12 @@ test.describe('BUC Smart Campus E2E Production Verification', () => {
 
     const manifestRes = await request.get('/manifest.webmanifest');
     expect(manifestRes.status()).toBe(200);
+
+    const cfgRes = await request.get('/api/login-config');
+    expect(cfgRes.status()).toBe(200);
+    const cfgJson = await cfgRes.json();
+    expect(typeof cfgJson.googleEnabled).toBe('boolean');
+    expect(typeof cfgJson.demoSandboxEnabled).toBe('boolean');
   });
 
   test('enforces unauthenticated RBAC redirects cleanly across all 4 portals', async ({ page }) => {
