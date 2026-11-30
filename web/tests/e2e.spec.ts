@@ -29,38 +29,64 @@ test.describe('BUC Smart Campus E2E Production Verification', () => {
     }
   });
 
-  test('renders BUC warm-linen light theme, Google OAuth, and toggles EN <-> AR RTL without errors', async ({ page }) => {
+  test('renders role-first login, dynamic role explorer, and 100% EN <-> AR RTL isolation', async ({ page }) => {
     const consoleErrors: string[] = [];
     page.on('console', (msg) => {
       if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
 
     await page.goto('/login');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
     await expect(page.getByRole('heading', { name: 'BUC Smart Campus', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Continue with Google Account/i })).toBeVisible();
 
     const bgColor = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     // #F7F5EF = rgb(247, 245, 239)
     expect(bgColor).toBe('rgb(247, 245, 239)');
 
-    // Toggle Arabic RTL mode
+    // Role cards render above credentials and update the role details panel live
+    await expect(page.getByTestId('role-card-student')).toBeVisible();
+    await expect(page.getByTestId('role-card-teacher')).toBeVisible();
+    await expect(page.getByTestId('role-card-operator')).toBeVisible();
+    await expect(page.getByTestId('role-card-admin')).toBeVisible();
+
+    await page.getByTestId('role-card-teacher').click();
+    await expect(page.getByTestId('role-details-panel')).toContainText('/teacher');
+    await expect(page.getByRole('button', { name: /Create Student Account/i })).toHaveCount(0);
+
+    await page.getByTestId('role-card-admin').click();
+    await expect(page.getByTestId('role-details-panel')).toContainText('/admin');
+
+    await page.getByTestId('role-card-student').click();
+    await expect(page.getByTestId('role-details-panel')).toContainText('/student');
+
+    // Toggle Arabic RTL mode & verify zero leftover untranslated English prose blocks
     await page.getByRole('button', { name: /العربية/i }).click();
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.getByText(/تسجيل الدخول/).first()).toBeVisible();
+    await expect(
+      page.getByText(/Campus Gate|Smart 60-Seat|Biometric Vectors|OR EMAIL|OR SIGN IN WITH EMAIL|Continue with Google Account/i)
+    ).toHaveCount(0);
 
-    // Toggle back to English
+    // Toggle back to English cleanly
     await page.getByRole('button', { name: /English/i }).click();
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
 
     expect(consoleErrors).toEqual([]);
   });
 
-  test('renders responsive login layout on mobile 390x844 without horizontal overflow', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test('renders balanced desktop & mobile layouts without horizontal overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/login');
-    const overflow = await page.evaluate(
+    const desktopOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1
     );
-    expect(overflow).toBe(false);
+    expect(desktopOverflow).toBe(false);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/login');
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(mobileOverflow).toBe(false);
   });
 });

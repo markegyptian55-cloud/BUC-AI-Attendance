@@ -16,7 +16,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { PortalNav } from '@/components/PortalNav';
+import { PortalFooter, PortalNav } from '@/components/PortalNav';
 import { StatusBadge, toneForEnrollment, toneForWarning } from '@/components/StatusBadge';
 import { CapturedPoseSample, FaceEnrollCamera } from '@/components/FaceEnrollCamera';
 import { ByteTracker } from '@/lib/vision/bytetrack';
@@ -33,6 +33,12 @@ import {
   syncOfflinePack,
 } from '@/lib/offline/gateOfflineDb';
 import { useLang } from '@/components/LanguageProvider';
+import {
+  getAttendanceStatusLabel,
+  getEnrollmentStatusLabel,
+  getSystemReasonLabel,
+  TranslationKey,
+} from '@/lib/i18n';
 import type { Database } from '@/types/supabase';
 
 interface ScanOutcome {
@@ -75,10 +81,15 @@ export function OperatorPortalClient({
   role: Database['public']['Enums']['user_role'];
   cameras: Array<Database['public']['Tables']['camera_devices']['Row'] & { classrooms?: { room_number: string } | null }>;
   courses: Database['public']['Tables']['courses']['Row'][];
-  sessions: Array<Database['public']['Tables']['class_sessions']['Row'] & { courses?: { course_code: string; course_name: string } | null; classrooms?: { room_number: string } | null }>;
+  sessions: Array<
+    Database['public']['Tables']['class_sessions']['Row'] & {
+      courses?: { course_code: string; course_name: string } | null;
+      classrooms?: { room_number: string } | null;
+    }
+  >;
 }) {
   const supabase = createClient();
-  const { t } = useLang();
+  const { lang, t } = useLang();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
@@ -105,12 +116,13 @@ export function OperatorPortalClient({
   });
 
   const [offlinePack, setOfflinePack] = useState<OperatorOfflinePack | null>(null);
-  const [packInfo, setPackInfo] = useState<string>('Not cached yet');
+  const [packCount, setPackCount] = useState<number | null>(null);
+  const [packCustomMsg, setPackCustomMsg] = useState<string | null>(null);
   const [queuedCount, setQueuedCount] = useState(0);
   const [scanBusy, setScanBusy] = useState(false);
   const [lastOutcome, setLastOutcome] = useState<ScanOutcome | null>(null);
   const [recentFeed, setRecentFeed] = useState<ScanOutcome[]>([]);
-  const [cameraStatus, setCameraStatus] = useState('Initializing scanner camera...');
+  const [cameraStatusKey, setCameraStatusKey] = useState<TranslationKey>('opCamInit');
 
   // Provisional ID-card registration drawer state
   const [showRegister, setShowRegister] = useState(false);
@@ -129,30 +141,26 @@ export function OperatorPortalClient({
 
   const handleSyncPack = useCallback(async () => {
     try {
-      const { pack, encryptedBytes } = await syncOfflinePack(supabase, VISION_CONFIG.modelVersion);
+      const { pack } = await syncOfflinePack(supabase, VISION_CONFIG.modelVersion);
       setOfflinePack(pack);
-      setPackInfo(
-        `AES-GCM Vault: ${pack.students.length} students · ${Math.max(1, Math.round(encryptedBytes / 1024))} KB`
-      );
+      setPackCount(pack.students.length);
+      setPackCustomMsg(null);
     } catch (err) {
-      setPackInfo(err instanceof Error ? err.message : 'Sync failed');
+      setPackCustomMsg(err instanceof Error ? err.message : t('authErrGeneric'));
     }
-  }, [supabase]);
+  }, [supabase, t]);
 
   const handleFlushOutbox = useCallback(async () => {
     const res = await flushOfflineOutbox(supabase);
     const remaining = await countOfflineOutbox();
     setQueuedCount(remaining);
     if (res.synced > 0 && res.failed === 0) {
-      setPackInfo(`Synced ${res.synced} queued crossing(s) to cloud.`);
+      setPackCustomMsg(`${t('opSyncedPrefix')} ${res.synced}`);
     } else if (res.failed > 0) {
-      setPackInfo(
-        `Synced ${res.synced}; ${res.failed} failed (${res.lastError || 'check network'}).`
-      );
+      setPackCustomMsg(`${t('opSyncedPrefix')} ${res.synced} (${res.lastError || ''})`);
     }
-  }, [supabase]);
+  }, [supabase, t]);
 
-  // Sync line overlay & reset ByteTracker cleanly on camera change
   function selectCameraById(nextId: string) {
     setSelectedCameraId(nextId);
     trackerRef.current.reset();
@@ -175,7 +183,7 @@ export function OperatorPortalClient({
       const p = await loadOfflinePack();
       if (!cancelled && p) {
         setOfflinePack(p);
-        setPackInfo(`AES-GCM Vault Loaded: ${p.students.length} students`);
+        setPackCount(p.students.length);
       }
       const q = await countOfflineOutbox();
       if (!cancelled) setQueuedCount(q);
@@ -201,9 +209,8 @@ export function OperatorPortalClient({
 
   useEffect(() => {
     if (showRegister) {
-      // Release main scanner stream temporarily while enrollment camera runs cleanly on mobile WebRTC
       if (videoRef.current?.srcObject) {
-        (videoRef.current.srcObject as MediaStream).getTracks().forEach((t) => t.stop());
+        (videoRef.current.srcObject as MediaStream).getTracks().forEach((tr) => tr.stop());
         videoRef.current.srcObject = null;
       }
       return;
@@ -218,22 +225,22 @@ export function OperatorPortalClient({
           audio: false,
         });
         if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+          stream.getTracks().forEach((tr) => tr.stop());
           return;
         }
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => undefined);
-          setCameraStatus('Live Camera Ready');
+          setCameraStatusKey('opCamReady');
         }
       } catch {
-        setCameraStatus('Camera unavailable — upload frame below to scan');
+        setCameraStatusKey('opCamUnavailable');
       }
     }
-    openScannerCam();
+    void openScannerCam();
     return () => {
       cancelled = true;
-      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (stream) stream.getTracks().forEach((tr) => tr.stop());
     };
   }, [showRegister]);
 
@@ -293,7 +300,6 @@ export function OperatorPortalClient({
       }
     }
 
-    // Offline Vault Execution
     const pack = offlinePack ?? (await loadOfflinePack());
     if (!pack) {
       setLastOutcome({
@@ -467,7 +473,6 @@ export function OperatorPortalClient({
     };
   });
 
-  // Continuous scanning + optional ByteTrack virtual line crossing loop
   useEffect(() => {
     if (!autoScan || showRegister) return;
     const id = setInterval(() => {
@@ -531,9 +536,13 @@ export function OperatorPortalClient({
       student_message: 'Gate Operator flagged student complaint on scene for human audit.',
     });
     if (error) {
-      setPackInfo(`Could not file dispute: ${error.message}`);
+      setPackCustomMsg(error.message);
     } else {
-      setPackInfo(`Access dispute filed for ${lastOutcome.student.full_name}.`);
+      setPackCustomMsg(
+        lang === 'ar'
+          ? `تم فتح طلب مراجعة للطالب: ${lastOutcome.student.full_name}`
+          : `Access dispute filed for ${lastOutcome.student.full_name}.`
+      );
     }
   }
 
@@ -541,11 +550,15 @@ export function OperatorPortalClient({
     const file = e.target.files?.[0];
     if (!file) return;
     setIdCardBlob(file);
-    setIdOcrStatus('Scanning ID card (BarcodeDetector + OCR)...');
+    setIdOcrStatus(
+      lang === 'ar' ? 'جاري قراءة الكارنيه بالذكاء الضوئي...' : 'Scanning ID card (BarcodeDetector + OCR)...'
+    );
     let worker: { recognize: (img: Blob) => Promise<{ data: { text: string } }>; terminate: () => Promise<unknown> } | null = null;
     try {
       let detectedId = '';
-      const win = window as unknown as { BarcodeDetector?: new () => { detect: (img: ImageBitmap) => Promise<Array<{ rawValue: string }>> } };
+      const win = window as unknown as {
+        BarcodeDetector?: new () => { detect: (img: ImageBitmap) => Promise<Array<{ rawValue: string }>> };
+      };
       if (win.BarcodeDetector) {
         const bmp = await createImageBitmap(file);
         try {
@@ -575,9 +588,13 @@ export function OperatorPortalClient({
       if (lines.length > 0) {
         setRegName((prev) => prev || lines[0]);
       }
-      setIdOcrStatus('ID OCR completed — review fields below.');
+      setIdOcrStatus(lang === 'ar' ? 'تم مسح الكارنيه — راجع الحقول بالأسفل.' : 'ID OCR completed — review fields below.');
     } catch {
-      setIdOcrStatus('ID card photo attached — enter fields manually or via voice dictation.');
+      setIdOcrStatus(
+        lang === 'ar'
+          ? 'تم إرفاق صورة الكارنيه — أدخل البيانات يدويًا أو بالإملاء الصوتي.'
+          : 'ID card photo attached — enter fields manually or via voice dictation.'
+      );
     } finally {
       if (worker) await worker.terminate().catch(() => undefined);
       e.target.value = '';
@@ -601,33 +618,43 @@ export function OperatorPortalClient({
     };
     const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SR) {
-      setIdOcrStatus('Voice dictation unavailable on this browser.');
+      setIdOcrStatus(
+        lang === 'ar' ? 'الإملاء الصوتي غير مدعوم على هذا المتصفح.' : 'Voice dictation unavailable on this browser.'
+      );
       return;
     }
     try {
       const rec = new SR();
-      rec.lang = 'ar-EG';
-      setIdOcrStatus('Listening... speak student name & ID number...');
+      rec.lang = lang === 'ar' ? 'ar-EG' : 'en-US';
+      setIdOcrStatus(
+        lang === 'ar' ? 'جاري الاستماع... انطق اسم الطالب والرقم الجامعي...' : 'Listening... speak student name & ID number...'
+      );
       rec.onresult = (event) => {
         const text = event.results[0]?.[0]?.transcript ?? '';
         const digits = text.replace(/\D+/g, '');
         if (digits.length >= 6) setRegIdNum(digits);
         const cleanedName = text.replace(/\d+/g, '').trim();
         if (cleanedName) setRegName(cleanedName);
-        setIdOcrStatus(`Dictated: "${text}"`);
+        setIdOcrStatus(`${lang === 'ar' ? 'تم التقاط:' : 'Dictated:'} "${text}"`);
       };
       rec.onerror = () => {
-        setIdOcrStatus('Microphone permission denied or speech timed out.');
+        setIdOcrStatus(
+          lang === 'ar' ? 'تم رفض إذن الميكروفون أو انتهت المهلة.' : 'Microphone permission denied or speech timed out.'
+        );
       };
       rec.start();
     } catch {
-      setIdOcrStatus('Could not start voice dictation.');
+      setIdOcrStatus(lang === 'ar' ? 'تعذر بدء الإملاء الصوتي.' : 'Could not start voice dictation.');
     }
   }
 
   async function handleSubmitProvisional() {
     if (!regIdNum.trim() || !regName.trim() || regPoses.length < 3) {
-      setRegError('University ID #, full name, and 3 captured face angles are required.');
+      setRegError(
+        lang === 'ar'
+          ? 'الرقم الجامعي والاسم الكامل و3 زوايا للوجه مطلوبة للإرسال.'
+          : 'University ID #, full name, and 3 captured face angles are required.'
+      );
       return;
     }
     setScanBusy(true);
@@ -688,10 +715,12 @@ export function OperatorPortalClient({
       await handleSyncPack();
       const res = data as { provisional_until?: string };
       setRegBanner(
-        `Provisional 24h entry granted until ${new Date(res.provisional_until || Date.now()).toLocaleString()}! Admin notified for tomorrow's final confirmation.`
+        lang === 'ar'
+          ? `تم منح دخول مؤقت 24 ساعة حتى ${new Date(res.provisional_until || Date.now()).toLocaleString()} وإشعار الإدارة لتأكيد الغد.`
+          : `Provisional 24h entry granted until ${new Date(res.provisional_until || Date.now()).toLocaleString()}! Admin notified for tomorrow's final confirmation.`
       );
     } catch (err) {
-      setRegError(err instanceof Error ? err.message : 'Provisional registration failed.');
+      setRegError(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setScanBusy(false);
     }
@@ -701,8 +730,14 @@ export function OperatorPortalClient({
     ? sessions.find((s) => s.classroom_id === activeCamera.classroom_id && (s.status === 'active' || s.status === 'scheduled'))
     : null;
 
+  const packLabel =
+    packCustomMsg ??
+    (packCount !== null
+      ? `${t('opPackLoadedPrefix')} ${packCount} ${t('opPackStudentsSuffix')}`
+      : t('opPackNotCached'));
+
   return (
-    <div className="min-h-screen bg-[#F7F5EF]">
+    <div className="flex min-h-screen flex-col bg-[#F7F5EF]">
       <PortalNav
         userEmail={userEmail}
         userName={userName}
@@ -711,7 +746,7 @@ export function OperatorPortalClient({
         onSyncNow={handleFlushOutbox}
       />
 
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 md:px-6">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-5 sm:px-6 lg:px-8">
         {/* Top Mode & Vault Toolbar */}
         <section className="buc-card flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -757,7 +792,7 @@ export function OperatorPortalClient({
               }`}
             >
               <WifiOff className="h-3.5 w-3.5" />
-              {simulateOffline ? 'Offline Sim: ON' : 'Offline Sim: OFF'}
+              {simulateOffline ? t('opOfflineSimOn') : t('opOfflineSimOff')}
             </button>
 
             <button
@@ -766,7 +801,7 @@ export function OperatorPortalClient({
               className="buc-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs"
             >
               <DatabaseBackup className="h-3.5 w-3.5 text-[#B5570B]" />
-              {packInfo}
+              {packLabel}
             </button>
 
             <button
@@ -781,18 +816,23 @@ export function OperatorPortalClient({
         </section>
 
         {activeSession && (
-          <div className="rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-xs text-[#3E4A5C] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-xs text-[#3E4A5C]">
             <span>
-              Active Hall Window: <strong className="text-[#14213D]">{activeSession.courses?.course_code}</strong> ({activeSession.section_label}) · Room{' '}
-              <strong>{activeSession.classrooms?.room_number}</strong>
+              {t('opActiveWindowPrefix')}{' '}
+              <strong className="text-[#14213D]" dir="ltr">
+                {activeSession.courses?.course_code}
+              </strong>{' '}
+              ({activeSession.section_label}) · {t('stuRoomPrefix')}{' '}
+              <strong dir="ltr">{activeSession.classrooms?.room_number}</strong>
             </span>
             <span className="font-mono">
-              Opens {activeSession.early_entry_minutes}m early · Grace {activeSession.late_grace_minutes}m · {activeSession.enrolled_seat_count}/{activeSession.max_capacity} seats
+              {t('opOpensPrefix')} {activeSession.early_entry_minutes} {t('opEarlySuffix')} · {t('opGracePrefix')}{' '}
+              {activeSession.late_grace_minutes}m · {activeSession.enrolled_seat_count}/{activeSession.max_capacity}{' '}
+              {t('stuSeatsWord')}
             </span>
           </div>
         )}
 
-        {/* Prominent Gate Access Banner */}
         {lastOutcome && (
           <section
             data-testid="gate-outcome-banner"
@@ -812,41 +852,48 @@ export function OperatorPortalClient({
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-xl font-bold tracking-tight">
-                      {lastOutcome.access_granted ? 'ACCESS GRANTED' : 'ACCESS DENIED'}
+                      {lastOutcome.access_granted ? t('opAccessGranted') : t('opAccessDenied')}
                     </h2>
-                    <span className="rounded-full bg-white/80 px-2.5 py-0.5 font-mono text-xs font-semibold uppercase">
-                      {lastOutcome.event_type} · {Math.round(lastOutcome.similarity * 100)}% match
+                    <span className="rounded-full bg-white/80 px-2.5 py-0.5 font-mono text-xs font-semibold">
+                      {lastOutcome.event_type === 'exit'
+                        ? lang === 'ar'
+                          ? 'خروج'
+                          : 'EXIT'
+                        : lang === 'ar'
+                        ? 'دخول'
+                        : 'ENTRY'}{' '}
+                      · {Math.round(lastOutcome.similarity * 100)}% {t('opMatchSuffix')}
                     </span>
-                    {lastOutcome.offline && (
-                      <StatusBadge tone="warning">OFFLINE VAULT</StatusBadge>
-                    )}
+                    {lastOutcome.offline && <StatusBadge tone="warning">{t('opOfflineVaultTag')}</StatusBadge>}
                   </div>
 
                   {lastOutcome.student ? (
-                    <div className="mt-1.5 text-sm font-medium">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm font-medium">
                       <span>{lastOutcome.student.full_name}</span>
-                      <span className="mx-2 font-mono text-xs">#{lastOutcome.student.university_student_number}</span>
+                      <span className="mx-1 font-mono text-xs" dir="ltr">
+                        #{lastOutcome.student.university_student_number}
+                      </span>
                       <StatusBadge tone={toneForEnrollment(lastOutcome.student.enrollment_status)}>
-                        {lastOutcome.student.enrollment_status}
+                        {getEnrollmentStatusLabel(lastOutcome.student.enrollment_status, lang)}
                       </StatusBadge>
-                      <StatusBadge tone={toneForWarning(lastOutcome.student.warning_level)} className="ml-1">
-                        {lastOutcome.student.attendance_points} pts
+                      <StatusBadge tone={toneForWarning(lastOutcome.student.warning_level)} className="ms-1">
+                        {lastOutcome.student.attendance_points} {t('stuPtsWord')}
                       </StatusBadge>
                     </div>
                   ) : null}
 
                   {lastOutcome.denial_reason && (
                     <p className="mt-2 rounded-xl bg-white/75 px-3 py-2 text-sm font-bold text-[#991B1B]">
-                      {lastOutcome.denial_reason}
+                      {getSystemReasonLabel(lastOutcome.denial_reason, lang)}
                     </p>
                   )}
 
                   {lastOutcome.attendance && (
                     <p className="mt-1.5 text-xs font-semibold">
-                      Session Status: {lastOutcome.attendance.status.toUpperCase()}
+                      {t('opSessionStatusPrefix')} {getAttendanceStatusLabel(lastOutcome.attendance.status, lang)}
                       {lastOutcome.attendance.minutes_late > 0
-                        ? ` (+${lastOutcome.attendance.minutes_late} min, -${lastOutcome.attendance.points_deducted} pts)`
-                        : ' (On Time / Grace Period, 0 deduction)'}
+                        ? ` (+${lastOutcome.attendance.minutes_late}m, -${lastOutcome.attendance.points_deducted} ${t('stuPtsWord')})`
+                        : ` (${t('opOnTimeGrace')})`}
                     </p>
                   )}
                 </div>
@@ -865,24 +912,19 @@ export function OperatorPortalClient({
           </section>
         )}
 
-        {/* Register New Student by University ID Card (Provisional 24h Pass) */}
         {showRegister ? (
           <section className="buc-card space-y-5 p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-lg font-bold text-[#14213D]">
-                  Gate Provisional Registration (ID Card + Voice + 3 Face Poses)
-                </h2>
-                <p className="text-xs text-[#5E6878]">
-                  Grants immediate 24-hour entry &amp; notifies Administration to confirm or reject before tomorrow.
-                </p>
+                <h2 className="text-lg font-bold text-[#14213D]">{t('opRegTitle')}</h2>
+                <p className="text-xs text-[#5E6878]">{t('opRegDesc')}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowRegister(false)}
                 className="buc-btn-secondary px-3 py-1.5 text-xs"
               >
-                Close Registration
+                {t('opCloseReg')}
               </button>
             </div>
 
@@ -900,7 +942,7 @@ export function OperatorPortalClient({
                     type="button"
                     onClick={() => {
                       setShowRegister(false);
-                      submitEmbeddingCrossing(lastEnrolledVec, 'center', 96, 'entry', 100);
+                      void submitEmbeddingCrossing(lastEnrolledVec, 'center', 96, 'entry', 100);
                     }}
                     className="buc-btn-primary px-3 py-1.5 text-xs"
                   >
@@ -935,54 +977,56 @@ export function OperatorPortalClient({
                 <Mic className="h-4 w-4 text-[#B5570B]" />
                 {t('voiceDictate')}
               </button>
-              {idOcrStatus && (
-                <span className="self-center text-xs font-medium text-[#5E6878]">{idOcrStatus}</span>
-              )}
+              {idOcrStatus && <span className="self-center text-xs font-medium text-[#5E6878]">{idOcrStatus}</span>}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <input
                 required
+                dir="ltr"
                 value={regIdNum}
                 onChange={(e) => setRegIdNum(e.target.value)}
-                placeholder="University Student ID #"
-                className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm font-mono"
+                placeholder={t('opRegIdPh')}
+                className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 font-mono text-sm"
               />
               <input
                 required
                 value={regName}
                 onChange={(e) => setRegName(e.target.value)}
-                placeholder="Student Full Name"
+                placeholder={t('opRegNamePh')}
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
               />
               <input
                 type="email"
+                dir="ltr"
                 value={regEmail}
                 onChange={(e) => setRegEmail(e.target.value)}
-                placeholder="Email (optional)"
+                placeholder={t('opRegEmailPh')}
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
               />
               <div className="flex gap-2">
                 <input
                   value={regDept}
                   onChange={(e) => setRegDept(e.target.value)}
-                  placeholder="Department"
+                  placeholder={t('opRegDeptPh')}
                   className="flex-1 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
                 />
                 <select
                   value={regYear}
                   onChange={(e) => setRegYear(Number(e.target.value))}
-                  className="w-20 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-2 py-2 text-sm"
+                  className="w-24 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-2 py-2 text-sm"
                 >
                   {[1, 2, 3, 4, 5].map((y) => (
-                    <option key={y} value={y}>Y{y}</option>
+                    <option key={y} value={y}>
+                      {t('stuYearPrefix')} {y}
+                    </option>
                   ))}
                 </select>
               </div>
             </div>
 
             <div>
-              <p className="mb-2 text-xs font-semibold text-[#14213D]">Assign Registered Courses (60-Seat Auto-Allocator):</p>
+              <p className="mb-2 text-xs font-semibold text-[#14213D]">{t('opAssignCoursesLabel')}</p>
               <div className="flex flex-wrap gap-2">
                 {courses.map((c) => {
                   const checked = regCourses.includes(c.id);
@@ -991,7 +1035,7 @@ export function OperatorPortalClient({
                       key={c.id}
                       className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs ${
                         checked
-                          ? 'border-[#B5570B] bg-[#FFF3E6] text-[#994606] font-semibold'
+                          ? 'border-[#B5570B] bg-[#FFF3E6] font-semibold text-[#994606]'
                           : 'border-[#D8D1C3] bg-[#F7F5EF] text-[#3E4A5C]'
                       }`}
                     >
@@ -1005,17 +1049,14 @@ export function OperatorPortalClient({
                         }
                         className="accent-[#B5570B]"
                       />
-                      {c.course_code}
+                      <span dir="ltr">{c.course_code}</span>
                     </label>
                   );
                 })}
               </div>
             </div>
 
-            <FaceEnrollCamera
-              requiredPoses={['center', 'left', 'right']}
-              onComplete={setRegPoses}
-            />
+            <FaceEnrollCamera requiredPoses={['center', 'left', 'right']} onComplete={setRegPoses} />
 
             <button
               type="button"
@@ -1023,12 +1064,11 @@ export function OperatorPortalClient({
               onClick={handleSubmitProvisional}
               className="buc-btn-primary w-full py-3 text-sm"
             >
-              {scanBusy ? 'Registering Student...' : t('submitProvisional')}
+              {scanBusy ? t('opRegisteringBusy') : t('submitProvisional')}
             </button>
           </section>
         ) : (
           <div className="grid gap-5 lg:grid-cols-12">
-            {/* Live Camera & Line Crossing Overlay */}
             <section className="buc-card space-y-4 p-5 lg:col-span-7">
               <div className="relative overflow-hidden rounded-2xl border border-[#D8D1C3] bg-[#14213D]">
                 <video ref={videoRef} autoPlay playsInline muted className="aspect-video w-full object-cover" />
@@ -1047,8 +1087,10 @@ export function OperatorPortalClient({
                 />
                 <canvas ref={frameCanvasRef} className="hidden" />
                 <div className="absolute right-3 bottom-3 left-3 flex items-center justify-between rounded-lg bg-[#14213D]/80 px-3 py-1.5 text-xs text-[#FFFDF8]">
-                  <span>{cameraStatus}</span>
-                  <span className="font-mono">{bodyTrackMode ? 'YOLO11n + ByteTrack' : 'Face-Direct'}</span>
+                  <span>{t(cameraStatusKey)}</span>
+                  <span className="font-mono" dir="ltr">
+                    {bodyTrackMode ? 'YOLO11n + ByteTrack' : 'Face-Direct'}
+                  </span>
                 </div>
               </div>
 
@@ -1060,7 +1102,7 @@ export function OperatorPortalClient({
                   className="buc-btn-primary inline-flex flex-1 items-center justify-center gap-2 px-4 py-2.5 text-xs"
                 >
                   <Camera className="h-4 w-4" />
-                  Scan Entry Now
+                  {t('opScanEntryBtn')}
                 </button>
                 <button
                   type="button"
@@ -1069,7 +1111,7 @@ export function OperatorPortalClient({
                   className="buc-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs"
                 >
                   <RefreshCw className="h-4 w-4" />
-                  Scan Exit Now
+                  {t('opScanExitBtn')}
                 </button>
                 <button
                   type="button"
@@ -1079,7 +1121,7 @@ export function OperatorPortalClient({
                   }`}
                 >
                   <Activity className="h-4 w-4" />
-                  {autoScan ? 'Auto-Scan: ON' : 'Auto-Scan: OFF'}
+                  {autoScan ? t('opAutoScanOn') : t('opAutoScanOff')}
                 </button>
                 <button
                   type="button"
@@ -1088,7 +1130,7 @@ export function OperatorPortalClient({
                     bodyTrackMode ? 'border-[#B5570B] bg-[#FFF3E6] text-[#994606]' : 'border-[#D8D1C3] bg-[#FFFDF8] text-[#3E4A5C]'
                   }`}
                 >
-                  Body Line Tracker (+10 MB)
+                  {t('opBodyTrackBtn')}
                 </button>
                 <button
                   type="button"
@@ -1096,7 +1138,7 @@ export function OperatorPortalClient({
                   className="buc-btn-secondary inline-flex items-center gap-1.5 px-3 py-2.5 text-xs"
                 >
                   <Upload className="h-4 w-4" />
-                  Upload Test Frame
+                  {t('opUploadFrameBtn')}
                 </button>
                 <input
                   ref={frameInputRef}
@@ -1106,19 +1148,14 @@ export function OperatorPortalClient({
                   className="hidden"
                 />
               </div>
-              <p className="text-[11px] text-[#5E6878]">
-                Tip: Click anywhere vertically on the video preview to move the virtual entry/exit crossing threshold line.
-              </p>
+              <p className="text-[11px] text-[#5E6878]">{t('opLineTip')}</p>
             </section>
 
-            {/* Recent Crossing Feed */}
             <section className="buc-card p-5 lg:col-span-5">
-              <h2 className="text-sm font-bold text-[#14213D]">Recent Gate &amp; Door Activity</h2>
+              <h2 className="text-sm font-bold text-[#14213D]">{t('opRecentFeedTitle')}</h2>
               <div className="mt-3 space-y-2.5">
                 {recentFeed.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-[#5E6878]">
-                    Waiting for first student detection...
-                  </p>
+                  <p className="py-8 text-center text-xs text-[#5E6878]">{t('opWaitingFirstScan')}</p>
                 ) : (
                   recentFeed.map((item, idx) => (
                     <div
@@ -1127,18 +1164,20 @@ export function OperatorPortalClient({
                     >
                       <div>
                         <p className="font-semibold text-[#14213D]">
-                          {item.student ? item.student.full_name : 'Unknown Visitor'}
+                          {item.student ? item.student.full_name : t('opUnknownVisitor')}
                         </p>
-                        <p className="font-mono text-[11px] text-[#5E6878]">
+                        <p className="font-mono text-[11px] text-[#5E6878]" dir="ltr">
                           {item.timestamp} · {item.event_type.toUpperCase()} · {Math.round(item.similarity * 100)}%
                           {item.offline ? ' · OFFLINE' : ''}
                         </p>
                         {item.denial_reason && (
-                          <p className="mt-1 text-[11px] text-[#991B1B]">{item.denial_reason}</p>
+                          <p className="mt-1 text-[11px] text-[#991B1B]">
+                            {getSystemReasonLabel(item.denial_reason, lang)}
+                          </p>
                         )}
                       </div>
                       <StatusBadge tone={item.access_granted ? 'success' : 'danger'}>
-                        {item.access_granted ? 'ALLOWED' : 'DENIED'}
+                        {item.access_granted ? t('opAllowedBadge') : t('opDeniedBadge')}
                       </StatusBadge>
                     </div>
                   ))
@@ -1148,6 +1187,7 @@ export function OperatorPortalClient({
           </div>
         )}
       </main>
+      <PortalFooter />
     </div>
   );
 }

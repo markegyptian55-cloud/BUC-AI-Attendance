@@ -2,10 +2,26 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, BookOpen, CalendarClock, Camera, CheckCircle2, FileWarning, ShieldAlert } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  CalendarClock,
+  Camera,
+  CheckCircle2,
+  FileWarning,
+  ShieldAlert,
+} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { PortalNav } from '@/components/PortalNav';
+import { PortalFooter, PortalNav } from '@/components/PortalNav';
 import { StatusBadge, toneForEnrollment, toneForWarning } from '@/components/StatusBadge';
+import { useLang } from '@/components/LanguageProvider';
+import {
+  getAttendanceStatusLabel,
+  getDisputeStatusLabel,
+  getEnrollmentStatusLabel,
+  getSystemReasonLabel,
+  getWarningLabel,
+} from '@/lib/i18n';
 import type { Database } from '@/types/supabase';
 
 type StudentRow = Database['public']['Tables']['students']['Row'];
@@ -53,6 +69,7 @@ export function StudentPortalClient({
   initialDisputes: DisputeRow[];
 }) {
   const supabase = createClient();
+  const { lang, t } = useLang();
   const [student, setStudent] = useState<StudentRow | null>(initialStudent);
   const [sessions, setSessions] = useState<SessionRow[]>(initialSessions);
   const [enrollments, setEnrollments] = useState<EnrollmentRow[]>(initialEnrollments);
@@ -65,7 +82,6 @@ export function StudentPortalClient({
   const [disputeSystemReason, setDisputeSystemReason] = useState('section_full_or_schedule_conflict');
   const [busy, setBusy] = useState(false);
 
-  // Quick student profile creation if missing
   const [uniNumber, setUniNumber] = useState('');
   const [fullName, setFullName] = useState(userName);
   const [department, setDepartment] = useState('Business Informatics');
@@ -97,7 +113,7 @@ export function StudentPortalClient({
       if (error) throw error;
       setStudent(data);
     } catch (err) {
-      setEnrollMsg({ tone: 'danger', text: err instanceof Error ? err.message : 'Failed to create record.' });
+      setEnrollMsg({ tone: 'danger', text: err instanceof Error ? err.message : t('authErrGeneric') });
     } finally {
       setBusy(false);
     }
@@ -116,14 +132,14 @@ export function StudentPortalClient({
       if (error) throw error;
       const res = data as Record<string, unknown>;
       const rerouted = Boolean(res.rerouted_to_alternate);
-      const sec = String(res.section_label ?? 'Section');
+      const sec = String(res.section_label ?? '');
       const room = String(res.room_number ?? '');
 
       setEnrollMsg({
         tone: rerouted ? 'warning' : 'success',
         text: rerouted
-          ? `Preferred section hit 60/60 capacity — Smart Allocator assigned you to ${sec} (Room ${room}).`
-          : `Enrolled cleanly in ${sec} (Room ${room}).`,
+          ? `${t('stuReroutedMsg')} ${sec} (${t('stuRoomPrefix')} ${room})`
+          : `${t('stuEnrolledClean')} ${sec} (${t('stuRoomPrefix')} ${room})`,
       });
 
       const [{ data: refreshed }, { data: refreshedSessions }] = await Promise.all([
@@ -143,7 +159,7 @@ export function StudentPortalClient({
     } catch (err) {
       setEnrollMsg({
         tone: 'danger',
-        text: err instanceof Error ? err.message : 'Course enrollment failed.',
+        text: err instanceof Error ? err.message : t('authErrGeneric'),
       });
     } finally {
       setBusy(false);
@@ -172,7 +188,7 @@ export function StudentPortalClient({
     } catch (err) {
       setEnrollMsg({
         tone: 'danger',
-        text: err instanceof Error ? err.message : 'Failed to submit dispute.',
+        text: err instanceof Error ? err.message : t('authErrGeneric'),
       });
     } finally {
       setBusy(false);
@@ -180,35 +196,34 @@ export function StudentPortalClient({
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F5EF]">
+    <div className="flex min-h-screen flex-col bg-[#F7F5EF]">
       <PortalNav userEmail={userEmail} userName={userName} role={role} />
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-6">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         {!student ? (
-          <section className="buc-card p-6">
-            <h2 className="text-lg font-bold text-[#14213D]">Complete University Student Profile</h2>
-            <p className="mt-1 text-sm text-[#5E6878]">
-              Link your university ID number to unlock 5-angle biometric enrollment and course section allocation.
-            </p>
+          <section className="buc-card p-6 lg:p-8">
+            <h2 className="text-lg font-bold text-[#14213D]">{t('stuCompleteTitle')}</h2>
+            <p className="mt-1 text-sm text-[#5E6878]">{t('stuCompleteDesc')}</p>
             <form onSubmit={handleLinkStudentProfile} className="mt-4 grid gap-4 sm:grid-cols-2">
               <input
                 required
+                dir="ltr"
                 value={uniNumber}
                 onChange={(e) => setUniNumber(e.target.value)}
-                placeholder="University Student ID (e.g. 202300145)"
+                placeholder={t('stuUniNumPh')}
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm font-mono"
               />
               <input
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="Full Legal Name"
+                placeholder={t('stuFullNamePh')}
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
               />
               <input
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
-                placeholder="Department"
+                placeholder={t('stuDeptPh')}
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
               />
               <select
@@ -218,27 +233,26 @@ export function StudentPortalClient({
               >
                 {[1, 2, 3, 4, 5].map((y) => (
                   <option key={y} value={y}>
-                    Academic Year {y}
+                    {t('stuYearPrefix')} {y}
                   </option>
                 ))}
               </select>
               <button type="submit" disabled={busy} className="buc-btn-primary px-5 py-2.5 text-sm sm:col-span-2">
-                Save Student Record
+                {t('stuSaveRecord')}
               </button>
             </form>
           </section>
         ) : (
           <>
-            {/* Status & Administrative Suspension / Rejection Explanations */}
             {(student.enrollment_status === 'suspended' || student.enrollment_status === 'rejected') && (
               <div className="flex items-start gap-3 rounded-2xl border-2 border-[#B91C1C] bg-[#FEF2F2] p-4 text-[#991B1B]">
                 <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0" />
                 <div>
                   <h2 className="text-base font-bold">
-                    Campus Access Denied ({student.enrollment_status.toUpperCase()})
+                    {t('stuAccessDenied')} ({getEnrollmentStatusLabel(student.enrollment_status, lang)})
                   </h2>
                   <p className="mt-1 text-sm font-medium">
-                    Reason: {student.suspension_reason || student.denial_reason || 'Contact Student Affairs.'}
+                    {t('stuReasonPrefix')} {student.suspension_reason || student.denial_reason || t('stuContactAffairs')}
                   </p>
                 </div>
               </div>
@@ -247,45 +261,54 @@ export function StudentPortalClient({
             {/* KPI Summary Row */}
             <section className="grid gap-4 md:grid-cols-3">
               <div className="buc-card p-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#5E6878]">Student Identity</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5E6878]">
+                  {t('stuIdentityLabel')}
+                </p>
                 <p className="mt-1 text-lg font-bold text-[#14213D]">{student.full_name}</p>
-                <p className="font-mono text-xs text-[#5E6878]">ID #{student.university_student_number} · {student.department}</p>
+                <p className="font-mono text-xs text-[#5E6878]">
+                  {t('stuIdPrefix')}
+                  <span dir="ltr">{student.university_student_number}</span> · {student.department}
+                </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <StatusBadge tone={toneForEnrollment(student.enrollment_status)}>
-                    {student.enrollment_status.toUpperCase()}
+                    {getEnrollmentStatusLabel(student.enrollment_status, lang)}
                   </StatusBadge>
                   <Link
                     href="/student/enroll"
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#B5570B] hover:underline"
                   >
                     <Camera className="h-3.5 w-3.5" />
-                    {student.enrollment_status === 'unregistered' ? 'Enroll Face Poses' : 'Manage Biometrics'}
+                    {student.enrollment_status === 'unregistered' ? t('stuEnrollPoses') : t('stuManageBio')}
                   </Link>
                 </div>
               </div>
 
               <div className="buc-card p-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#5E6878]">100-Point Attendance Ledger</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5E6878]">
+                  {t('stuLedgerTitle')}
+                </p>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="tabular-nums text-3xl font-bold text-[#14213D]">
                     {student.attendance_points}
                   </span>
-                  <span className="text-sm text-[#5E6878]">/ 100 pts</span>
+                  <span className="text-sm text-[#5E6878]">{t('stuPointsUnit')}</span>
                 </div>
                 <div className="mt-3 flex items-center gap-2">
                   <StatusBadge tone={toneForWarning(student.warning_level)}>
-                    WARNING TIER: {student.warning_level.toUpperCase()}
+                    {t('stuWarningPrefix')} {getWarningLabel(student.warning_level, lang)}
                   </StatusBadge>
                 </div>
               </div>
 
               <div className="buc-card p-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#5E6878]">Timing Rules (BUC Standard)</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5E6878]">
+                  {t('stuTimingTitle')}
+                </p>
                 <ul className="mt-2 space-y-1 text-xs text-[#3E4A5C]">
-                  <li>• Lecture doors open <strong>15 mins before start</strong></li>
-                  <li>• Grace period: <strong>first 10 mins</strong> (0 deduction)</li>
-                  <li>• After +10 mins: graded penalty (<strong>-2 to -8 pts</strong>)</li>
-                  <li>• Full absence: <strong>-10 pts</strong> (Yellow &le;90, Red &le;70, Black &le;50)</li>
+                  <li>• {t('stuRule1')}</li>
+                  <li>• {t('stuRule2')}</li>
+                  <li>• {t('stuRule3')}</li>
+                  <li>• {t('stuRule4')}</li>
                 </ul>
               </div>
             </section>
@@ -296,11 +319,9 @@ export function StudentPortalClient({
                 <div>
                   <h2 className="flex items-center gap-2 text-base font-bold text-[#14213D]">
                     <BookOpen className="h-5 w-5 text-[#B5570B]" />
-                    Smart 60-Seat Course Registration &amp; Alternate Routing
+                    {t('stuCoursesTitle')}
                   </h2>
-                  <p className="text-xs text-[#5E6878]">
-                    Select your course and preferred time slot. If 60/60 seats are full, the allocator assigns the next open section cleanly.
-                  </p>
+                  <p className="text-xs text-[#5E6878]">{t('stuCoursesDesc')}</p>
                 </div>
               </div>
 
@@ -344,10 +365,10 @@ export function StudentPortalClient({
                   onChange={(e) => setSelectedSessionId(e.target.value)}
                   className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
                 >
-                  <option value="">Auto-assign earliest open slot (&lt;60)</option>
+                  <option value="">{t('stuAutoSlotOption')}</option>
                   {courseSessions.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.section_label} · {s.classrooms?.room_number} ({s.enrolled_seat_count}/{s.max_capacity} seats)
+                      {s.section_label} · {s.classrooms?.room_number} ({s.enrolled_seat_count}/{s.max_capacity} {t('stuSeatsWord')})
                     </option>
                   ))}
                 </select>
@@ -358,7 +379,7 @@ export function StudentPortalClient({
                   onClick={handleSmartEnroll}
                   className="buc-btn-primary px-4 py-2.5 text-sm"
                 >
-                  Enroll in Course
+                  {t('stuEnrollBtn')}
                 </button>
               </div>
 
@@ -366,52 +387,54 @@ export function StudentPortalClient({
                 {enrollments.map((enr) => (
                   <div key={enr.id} className="rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] p-3.5">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-[#B5570B]">
+                      <span className="font-mono text-xs font-bold text-[#B5570B]" dir="ltr">
                         {enr.courses?.course_code}
                       </span>
-                      <StatusBadge tone="success">{enr.class_sessions?.section_label || 'Assigned'}</StatusBadge>
+                      <StatusBadge tone="success">
+                        {enr.class_sessions?.section_label || t('stuAssignedFallback')}
+                      </StatusBadge>
                     </div>
                     <p className="mt-1 text-sm font-semibold text-[#14213D]">{enr.courses?.course_name}</p>
                     <p className="mt-1 text-xs text-[#5E6878]">
-                      Room: {enr.class_sessions?.classrooms?.room_number || 'TBD'}
+                      {t('stuRoomPrefix')} {enr.class_sessions?.classrooms?.room_number || t('stuTbd')}
                     </p>
                   </div>
                 ))}
               </div>
             </section>
 
-            {/* Attendance History & Duration Ledger */}
+            {/* Attendance History */}
             <section className="buc-card p-6">
               <h2 className="flex items-center gap-2 text-base font-bold text-[#14213D]">
                 <CalendarClock className="h-5 w-5 text-[#B5570B]" />
-                Attendance &amp; Lecture Duration History
+                {t('stuHistoryTitle')}
               </h2>
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-start text-xs">
                   <thead>
                     <tr className="border-b border-[#E4DFD3] text-[#5E6878]">
-                      <th className="py-2 pr-3 font-semibold">Course / Section</th>
-                      <th className="py-2 pr-3 font-semibold">Status</th>
-                      <th className="py-2 pr-3 font-semibold">Entry / Exit</th>
-                      <th className="py-2 pr-3 font-semibold">Duration</th>
-                      <th className="py-2 pr-3 font-semibold">Late / Deduction</th>
-                      <th className="py-2 font-semibold">Notes</th>
+                      <th className="py-2 pe-3 font-semibold">{t('stuColCourse')}</th>
+                      <th className="py-2 pe-3 font-semibold">{t('stuColStatus')}</th>
+                      <th className="py-2 pe-3 font-semibold">{t('stuColEntryExit')}</th>
+                      <th className="py-2 pe-3 font-semibold">{t('stuColDuration')}</th>
+                      <th className="py-2 pe-3 font-semibold">{t('stuColLateDed')}</th>
+                      <th className="py-2 font-semibold">{t('stuColNotes')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EDE7DA]">
                     {attendanceRecords.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-6 text-center text-[#5E6878]">
-                          No attendance logs recorded yet.
+                          {t('stuNoLogsYet')}
                         </td>
                       </tr>
                     ) : (
                       attendanceRecords.map((rec) => (
                         <tr key={rec.id}>
-                          <td className="py-2.5 pr-3 font-medium text-[#14213D]">
+                          <td className="py-2.5 pe-3 font-medium text-[#14213D]">
                             {rec.class_sessions?.courses?.course_code} · {rec.class_sessions?.section_label}
                           </td>
-                          <td className="py-2.5 pr-3">
+                          <td className="py-2.5 pe-3">
                             <StatusBadge
                               tone={
                                 rec.status === 'present' || rec.status === 'excused'
@@ -421,22 +444,26 @@ export function StudentPortalClient({
                                   : 'danger'
                               }
                             >
-                              {rec.status}
+                              {getAttendanceStatusLabel(rec.status, lang)}
                             </StatusBadge>
                           </td>
-                          <td className="py-2.5 pr-3 font-mono text-[11px] text-[#3E4A5C]">
-                            {rec.first_entry_at ? new Date(rec.first_entry_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
+                          <td className="py-2.5 pe-3 font-mono text-[11px] text-[#3E4A5C]" dir="ltr">
+                            {rec.first_entry_at
+                              ? new Date(rec.first_entry_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                              : '—'}
                             {' → '}
-                            {rec.last_exit_at ? new Date(rec.last_exit_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
+                            {rec.last_exit_at
+                              ? new Date(rec.last_exit_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                              : '—'}
                           </td>
-                          <td className="tabular-nums py-2.5 pr-3 font-mono">
-                            {rec.total_duration_minutes} min
+                          <td className="tabular-nums py-2.5 pe-3 font-mono">
+                            {rec.total_duration_minutes} {t('stuMinSuffix')}
                           </td>
-                          <td className="tabular-nums py-2.5 pr-3 font-mono text-[#991B1B]">
-                            {rec.minutes_late > 0 ? `+${rec.minutes_late}m ` : ''}-{rec.points_deducted} pts
+                          <td className="tabular-nums py-2.5 pe-3 font-mono text-[#991B1B]" dir="ltr">
+                            {rec.minutes_late > 0 ? `+${rec.minutes_late}m ` : ''}-{rec.points_deducted} {t('stuPtsWord')}
                           </td>
                           <td className="py-2.5 text-[#5E6878]">
-                            {rec.is_manually_corrected ? rec.correction_reason : 'Auto Vision'}
+                            {rec.is_manually_corrected ? rec.correction_reason : t('stuAutoVision')}
                           </td>
                         </tr>
                       ))
@@ -446,15 +473,13 @@ export function StudentPortalClient({
               </div>
             </section>
 
-            {/* Human-in-the-Loop Access Dispute Submission */}
+            {/* Dispute Submission */}
             <section className="buc-card p-6">
               <h2 className="flex items-center gap-2 text-base font-bold text-[#14213D]">
                 <FileWarning className="h-5 w-5 text-[#B5570B]" />
-                Report Gate / Schedule Access Dispute (Human Review)
+                {t('stuDisputeTitle')}
               </h2>
-              <p className="mt-1 text-xs text-[#5E6878]">
-                Denied entry due to a 60/60 full section or roster glitch? Submit evidence for staff/admin review.
-              </p>
+              <p className="mt-1 text-xs text-[#5E6878]">{t('stuDisputeDesc')}</p>
 
               <form onSubmit={handleSubmitDispute} className="mt-4 grid gap-3 md:grid-cols-3">
                 <select
@@ -462,7 +487,7 @@ export function StudentPortalClient({
                   onChange={(e) => setDisputeSessionId(e.target.value)}
                   className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
                 >
-                  <option value="">General / Main Gate Issue</option>
+                  <option value="">{t('stuDisputeGeneral')}</option>
                   {sessions.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.courses?.course_code} · {s.section_label}
@@ -474,20 +499,20 @@ export function StudentPortalClient({
                   onChange={(e) => setDisputeSystemReason(e.target.value)}
                   className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
                 >
-                  <option value="section_full_60">Room Full (60/60)</option>
-                  <option value="wrong_section">Wrong Section Assignment</option>
-                  <option value="false_late_or_recognition">Recognition / Lateness Mismatch</option>
+                  <option value="section_full_60">{t('stuReasonRoomFull')}</option>
+                  <option value="wrong_section">{t('stuReasonWrongSec')}</option>
+                  <option value="false_late_or_recognition">{t('stuReasonRecogMismatch')}</option>
                 </select>
                 <div className="flex gap-2">
                   <input
                     required
                     value={disputeReason}
                     onChange={(e) => setDisputeReason(e.target.value)}
-                    placeholder="Explain what happened..."
+                    placeholder={t('stuDisputePh')}
                     className="flex-1 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
                   />
                   <button type="submit" disabled={busy} className="buc-btn-primary px-4 py-2 text-sm">
-                    Submit
+                    {t('stuSubmitBtn')}
                   </button>
                 </div>
               </form>
@@ -495,13 +520,20 @@ export function StudentPortalClient({
               {disputes.length > 0 && (
                 <div className="mt-4 space-y-2">
                   {disputes.map((d) => (
-                    <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] px-4 py-2.5 text-xs">
+                    <div
+                      key={d.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] px-4 py-2.5 text-xs"
+                    >
                       <div>
-                        <span className="font-semibold text-[#14213D]">{d.system_denial_reason}</span>
+                        <span className="font-semibold text-[#14213D]">
+                          {getSystemReasonLabel(d.system_denial_reason, lang)}
+                        </span>
                         <span className="mx-2 text-[#5E6878]">—</span>
                         <span className="text-[#3E4A5C]">{d.student_message}</span>
                         {d.reviewer_notes && (
-                          <p className="mt-0.5 text-[11px] text-[#065F46]">Staff note: {d.reviewer_notes}</p>
+                          <p className="mt-0.5 text-[11px] text-[#065F46]">
+                            {t('stuStaffNotePrefix')} {d.reviewer_notes}
+                          </p>
                         )}
                       </div>
                       <StatusBadge
@@ -513,7 +545,7 @@ export function StudentPortalClient({
                             : 'warning'
                         }
                       >
-                        {d.status}
+                        {getDisputeStatusLabel(d.status, lang)}
                       </StatusBadge>
                     </div>
                   ))}
@@ -523,6 +555,7 @@ export function StudentPortalClient({
           </>
         )}
       </main>
+      <PortalFooter />
     </div>
   );
 }

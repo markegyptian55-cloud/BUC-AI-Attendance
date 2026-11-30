@@ -3,10 +3,15 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Download, Radio, Scale, Users } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { PortalNav } from '@/components/PortalNav';
+import { PortalFooter, PortalNav } from '@/components/PortalNav';
 import { StatusBadge, toneForWarning } from '@/components/StatusBadge';
 import { downloadCsvFile } from '@/lib/csvExport';
 import { useLang } from '@/components/LanguageProvider';
+import {
+  getAttendanceStatusLabel,
+  getSystemReasonLabel,
+  getWarningLabel,
+} from '@/lib/i18n';
 import type { Database } from '@/types/supabase';
 
 type SessionRow = Database['public']['Tables']['class_sessions']['Row'] & {
@@ -35,7 +40,7 @@ export function TeacherPortalClient({
   sessions: SessionRow[];
 }) {
   const supabase = createClient();
-  const { t } = useLang();
+  const { lang, t } = useLang();
   const [selectedSessionId, setSelectedSessionId] = useState<string>(sessions[0]?.id ?? '');
   const [events, setEvents] = useState<EventRow[]>([]);
   const [records, setRecords] = useState<RecordRow[]>([]);
@@ -132,12 +137,12 @@ export function TeacherPortalClient({
         p_points_deducted: overrideStatus === 'absent' ? 10 : 0,
       });
       if (error) throw error;
-      setNotice('Attendance override committed cleanly.');
+      setNotice(t('tchOverrideCommitted'));
       setOverrideStudentId(null);
       setOverrideReason('');
       await refreshSessionData(selectedSessionId);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Override failed.');
+      setNotice(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
@@ -152,10 +157,10 @@ export function TeacherPortalClient({
       });
       if (error) throw error;
       const res = data as { absent_marked?: number };
-      setNotice(`Session finalized. Marked ${res.absent_marked ?? 0} non-attending students absent (-10 pts).`);
+      setNotice(`${t('tchFinalizedMsgPrefix')} ${res.absent_marked ?? 0}`);
       await refreshSessionData(selectedSessionId);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Finalize failed.');
+      setNotice(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
@@ -170,20 +175,19 @@ export function TeacherPortalClient({
         p_decision: acceptPresent ? 'manual_approved' : 'manual_rejected',
       });
       if (error) throw error;
-      setNotice(
-        acceptPresent
-          ? 'Verified crossing and marked student present.'
-          : 'Dismissed uncertain stranger crossing.'
-      );
+      setNotice(acceptPresent ? t('tchVerifiedCrossing') : t('tchDismissedCrossing'));
       await refreshSessionData(selectedSessionId);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Failed to review crossing.');
+      setNotice(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleResolveDispute(disputeId: string, resolution: 'confirmed_student_right' | 'confirmed_system_correct') {
+  async function handleResolveDispute(
+    disputeId: string,
+    resolution: 'confirmed_student_right' | 'confirmed_system_correct'
+  ) {
     setBusy(true);
     try {
       const { error } = await supabase.rpc('review_access_dispute', {
@@ -193,10 +197,10 @@ export function TeacherPortalClient({
         p_excuse_session: resolution === 'confirmed_student_right',
       });
       if (error) throw error;
-      setNotice(`Dispute updated to ${resolution}.`);
+      setNotice(resolution === 'confirmed_student_right' ? t('confirmRight') : t('confirmSystem'));
       await refreshSessionData(selectedSessionId);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Failed to resolve dispute.');
+      setNotice(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
@@ -207,16 +211,18 @@ export function TeacherPortalClient({
     const name = `BUC-${active?.courses?.course_code || 'attendance'}-${active?.section_label || 'sec'}.csv`;
     downloadCsvFile(
       name,
-      ['Student ID', 'Full Name', 'Status', 'Minutes Late', 'Duration (min)', 'Points Deducted', 'Current Points', 'Notes'],
+      lang === 'ar'
+        ? ['الرقم الجامعي', 'الاسم الكامل', 'الحالة', 'دقائق التأخير', 'المدة (دقيقة)', 'النقاط المخصومة', 'الرصيد الحالي', 'ملاحظات']
+        : ['Student ID', 'Full Name', 'Status', 'Minutes Late', 'Duration (min)', 'Points Deducted', 'Current Points', 'Notes'],
       records.map((r) => [
         r.students?.university_student_number ?? '',
         r.students?.full_name ?? '',
-        r.status,
+        getAttendanceStatusLabel(r.status, lang),
         r.minutes_late,
         r.total_duration_minutes,
         r.points_deducted,
         r.students?.attendance_points ?? '',
-        r.correction_reason ?? 'Auto Vision',
+        r.correction_reason ?? t('tchAutoEdgeAi'),
       ])
     );
   }
@@ -224,18 +230,16 @@ export function TeacherPortalClient({
   const uncertainEvents = events.filter((e) => e.review_status === 'flagged' && e.student_id);
 
   return (
-    <div className="min-h-screen bg-[#F7F5EF]">
+    <div className="flex min-h-screen flex-col bg-[#F7F5EF]">
       <PortalNav userEmail={userEmail} userName={userName} role={role} />
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 md:px-6">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         <section className="buc-card flex flex-wrap items-center justify-between gap-3 p-5">
           <div>
             <h1 className="flex items-center gap-2 text-lg font-bold text-[#14213D]">
               <Radio className="h-5 w-5 text-[#065F46]" />
-              Live Lecture Attendance &amp; Audit Console
+              {t('tchTitle')}
             </h1>
-            <p className="text-xs text-[#5E6878]">
-              Realtime updates via Supabase Postgres CDC as students pass lecture doors.
-            </p>
+            <p className="text-xs text-[#5E6878]">{t('tchSubtitle')}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -258,33 +262,33 @@ export function TeacherPortalClient({
               {t('exportCsv')}
             </button>
             <button type="button" disabled={busy} onClick={handleFinalizeAbsences} className="buc-btn-primary px-3.5 py-2 text-xs">
-              Finalize Absences (-10 pts)
+              {t('tchFinalizeBtn')}
             </button>
           </div>
         </section>
 
         {notice && (
           <div className="flex items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-xs font-semibold text-[#065F46]">
-            <CheckCircle2 className="h-4 w-4" />
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>{notice}</span>
           </div>
         )}
 
-        {/* Uncertain Verification Queue */}
         {uncertainEvents.length > 0 && (
           <section className="buc-card border-[#FDE68A] bg-[#FFFBEB] p-5">
             <h2 className="text-sm font-bold text-[#92400E]">
-              Uncertain Match Audit Queue ({uncertainEvents.length} flagged crossings)
+              {t('tchUncertainTitle')} ({uncertainEvents.length} {t('tchFlaggedWord')})
             </h2>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {uncertainEvents.map((ev) => (
                 <div key={ev.id} className="flex items-center justify-between rounded-xl border border-[#FDE68A] bg-[#FFFDF8] p-3 text-xs">
                   <div>
                     <p className="font-semibold text-[#14213D]">
-                      {ev.students?.full_name} ({ev.students?.university_student_number})
+                      {ev.students?.full_name} (<span dir="ltr">{ev.students?.university_student_number}</span>)
                     </p>
                     <p className="font-mono text-[11px] text-[#92400E]">
-                      Similarity: {Math.round((ev.similarity_score ?? 0) * 100)}% · {new Date(ev.event_timestamp).toLocaleTimeString()}
+                      {t('tchSimilarityPrefix')} {Math.round((ev.similarity_score ?? 0) * 100)}% ·{' '}
+                      <span dir="ltr">{new Date(ev.event_timestamp).toLocaleTimeString()}</span>
                     </p>
                   </div>
                   <div className="flex gap-2">
@@ -294,7 +298,7 @@ export function TeacherPortalClient({
                       onClick={() => handleResolveUncertain(ev, true)}
                       className="buc-btn-primary px-3 py-1.5 text-xs"
                     >
-                      Approve Present
+                      {t('tchApprovePresent')}
                     </button>
                     <button
                       type="button"
@@ -302,7 +306,7 @@ export function TeacherPortalClient({
                       onClick={() => handleResolveUncertain(ev, false)}
                       className="buc-btn-secondary px-3 py-1.5 text-xs text-[#991B1B]"
                     >
-                      Dismiss
+                      {t('tchDismiss')}
                     </button>
                   </div>
                 </div>
@@ -311,11 +315,10 @@ export function TeacherPortalClient({
           </section>
         )}
 
-        {/* Attendance Roster Matrix */}
         <section className="buc-card p-6">
           <h2 className="flex items-center gap-2 text-base font-bold text-[#14213D]">
             <Users className="h-5 w-5 text-[#B5570B]" />
-            Session Attendance Ledger ({records.length} students recorded)
+            {t('tchLedgerTitle')} ({records.length} {t('tchStudentsRecorded')})
           </h2>
 
           {overrideStudentId && (
@@ -325,55 +328,57 @@ export function TeacherPortalClient({
                 onChange={(e) => setOverrideStatus(e.target.value as Database['public']['Enums']['attendance_status_enum'])}
                 className="rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-1.5 text-xs"
               >
-                <option value="present">present (0 deduction)</option>
-                <option value="excused">excused (0 deduction)</option>
-                <option value="late">late</option>
-                <option value="absent">absent (-10 pts)</option>
+                <option value="present">{t('tchOverridePresentOpt')}</option>
+                <option value="excused">{t('tchOverrideExcusedOpt')}</option>
+                <option value="late">{t('tchOverrideLateOpt')}</option>
+                <option value="absent">{t('tchOverrideAbsentOpt')}</option>
               </select>
               <input
                 required
                 value={overrideReason}
                 onChange={(e) => setOverrideReason(e.target.value)}
-                placeholder="Mandatory audit override reason..."
+                placeholder={t('tchOverrideReasonPh')}
                 className="flex-1 rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-1.5 text-xs"
               />
               <button type="submit" disabled={busy} className="buc-btn-primary px-3 py-1.5 text-xs">
-                Save Override
+                {t('tchSaveOverride')}
               </button>
               <button type="button" onClick={() => setOverrideStudentId(null)} className="buc-btn-secondary px-3 py-1.5 text-xs">
-                Cancel
+                {t('tchCancel')}
               </button>
             </form>
           )}
 
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b border-[#E4DFD3] text-[#5E6878]">
-                  <th className="py-2 pr-3 font-semibold">Student</th>
-                  <th className="py-2 pr-3 font-semibold">Status</th>
-                  <th className="py-2 pr-3 font-semibold">Late</th>
-                  <th className="py-2 pr-3 font-semibold">Duration</th>
-                  <th className="py-2 pr-3 font-semibold">Ladder Score</th>
-                  <th className="py-2 pr-3 font-semibold">Notes</th>
-                  <th className="py-2 font-semibold">Action</th>
+                  <th className="py-2 pe-3 font-semibold">{t('tchColStudent')}</th>
+                  <th className="py-2 pe-3 font-semibold">{t('stuColStatus')}</th>
+                  <th className="py-2 pe-3 font-semibold">{t('tchColLate')}</th>
+                  <th className="py-2 pe-3 font-semibold">{t('stuColDuration')}</th>
+                  <th className="py-2 pe-3 font-semibold">{t('tchColLadder')}</th>
+                  <th className="py-2 pe-3 font-semibold">{t('stuColNotes')}</th>
+                  <th className="py-2 font-semibold">{t('tchColAction')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EDE7DA]">
                 {records.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-8 text-center text-[#5E6878]">
-                      Waiting for students to cross the classroom doorway...
+                      {t('tchWaitingStudents')}
                     </td>
                   </tr>
                 ) : (
                   records.map((rec) => (
                     <tr key={rec.id}>
-                      <td className="py-2.5 pr-3">
+                      <td className="py-2.5 pe-3">
                         <p className="font-semibold text-[#14213D]">{rec.students?.full_name}</p>
-                        <p className="font-mono text-[11px] text-[#5E6878]">#{rec.students?.university_student_number}</p>
+                        <p className="font-mono text-[11px] text-[#5E6878]" dir="ltr">
+                          #{rec.students?.university_student_number}
+                        </p>
                       </td>
-                      <td className="py-2.5 pr-3">
+                      <td className="py-2.5 pe-3">
                         <StatusBadge
                           tone={
                             rec.status === 'present' || rec.status === 'excused'
@@ -383,18 +388,22 @@ export function TeacherPortalClient({
                               : 'danger'
                           }
                         >
-                          {rec.status}
+                          {getAttendanceStatusLabel(rec.status, lang)}
                         </StatusBadge>
                       </td>
-                      <td className="tabular-nums py-2.5 pr-3 font-mono">{rec.minutes_late}m</td>
-                      <td className="tabular-nums py-2.5 pr-3 font-mono">{rec.total_duration_minutes}m</td>
-                      <td className="py-2.5 pr-3">
+                      <td className="tabular-nums py-2.5 pe-3 font-mono" dir="ltr">
+                        {rec.minutes_late}m
+                      </td>
+                      <td className="tabular-nums py-2.5 pe-3 font-mono" dir="ltr">
+                        {rec.total_duration_minutes}m
+                      </td>
+                      <td className="py-2.5 pe-3">
                         <StatusBadge tone={toneForWarning(rec.students?.warning_level || 'none')}>
-                          {rec.students?.attendance_points ?? 100} pts ({rec.students?.warning_level})
+                          {rec.students?.attendance_points ?? 100} {t('stuPtsWord')} ({getWarningLabel(rec.students?.warning_level || 'none', lang)})
                         </StatusBadge>
                       </td>
-                      <td className="py-2.5 pr-3 text-[#5E6878]">
-                        {rec.is_manually_corrected ? rec.correction_reason : 'Auto Edge AI'}
+                      <td className="py-2.5 pe-3 text-[#5E6878]">
+                        {rec.is_manually_corrected ? rec.correction_reason : t('tchAutoEdgeAi')}
                       </td>
                       <td className="py-2.5">
                         <button
@@ -402,7 +411,7 @@ export function TeacherPortalClient({
                           onClick={() => setOverrideStudentId(rec.student_id)}
                           className="text-xs font-semibold text-[#B5570B] hover:underline"
                         >
-                          Override
+                          {t('tchOverrideLink')}
                         </button>
                       </td>
                     </tr>
@@ -413,19 +422,19 @@ export function TeacherPortalClient({
           </div>
         </section>
 
-        {/* Lecturer Human-in-the-Loop Dispute Review */}
         {disputes.length > 0 && (
           <section className="buc-card p-6">
             <h2 className="flex items-center gap-2 text-base font-bold text-[#14213D]">
               <Scale className="h-5 w-5 text-[#B5570B]" />
-              Open Access Disputes Requiring Human Review ({disputes.length})
+              {t('tchDisputesTitle')} ({disputes.length})
             </h2>
             <div className="mt-4 space-y-3">
               {disputes.map((d) => (
                 <div key={d.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] p-4 text-xs">
                   <div>
                     <p className="font-semibold text-[#14213D]">
-                      {d.students?.full_name} (#{d.students?.university_student_number}) — {d.system_denial_reason}
+                      {d.students?.full_name} (<span dir="ltr">#{d.students?.university_student_number}</span>) —{' '}
+                      {getSystemReasonLabel(d.system_denial_reason, lang)}
                     </p>
                     <p className="mt-1 text-[#3E4A5C]">{d.student_message}</p>
                   </div>
@@ -453,6 +462,7 @@ export function TeacherPortalClient({
           </section>
         )}
       </main>
+      <PortalFooter />
     </div>
   );
 }

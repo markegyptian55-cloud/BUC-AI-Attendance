@@ -15,9 +15,16 @@ import {
   XCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { PortalNav } from '@/components/PortalNav';
+import { PortalFooter, PortalNav } from '@/components/PortalNav';
 import { StatusBadge, toneForEnrollment, toneForWarning } from '@/components/StatusBadge';
 import { useLang } from '@/components/LanguageProvider';
+import {
+  getDisputeStatusLabel,
+  getEnrollmentStatusLabel,
+  getRoleLabel,
+  getSystemReasonLabel,
+  getWarningLabel,
+} from '@/lib/i18n';
 import type { Database } from '@/types/supabase';
 
 type EnrollmentItem = Database['public']['Tables']['face_enrollments']['Row'] & {
@@ -66,7 +73,7 @@ export function AdminPortalClient({
   classrooms: ClassroomRow[];
 }) {
   const supabase = createClient();
-  const { t } = useLang();
+  const { lang, t } = useLang();
 
   const [tab, setTab] = useState<'approvals' | 'students' | 'disputes' | 'schedules' | 'roles' | 'audit'>('approvals');
   const [enrollments, setEnrollments] = useState<EnrollmentItem[]>(initialEnrollments);
@@ -137,12 +144,16 @@ export function AdminPortalClient({
       .map((s) => s.private_storage_path)
       .filter((p): p is string => Boolean(p));
     if (paths.length === 0) {
-      setBanner('No private photo samples stored for this enrollment.');
+      setBanner(
+        lang === 'ar'
+          ? 'لا توجد عينات صور خاصة محفوظة لهذا الطلب.'
+          : 'No private photo samples stored for this enrollment.'
+      );
       return;
     }
     const { data, error } = await supabase.storage.from('enrollment-images').createSignedUrls(paths, 60);
     if (error) {
-      setBanner(`Signed URL load failed: ${error.message}`);
+      setBanner(error.message);
       return;
     }
     if (data) {
@@ -156,7 +167,11 @@ export function AdminPortalClient({
   async function handleReviewEnrollment(enrId: string, decision: 'approved' | 'rejected') {
     const reason = rejectReasons[enrId]?.trim() || '';
     if (decision === 'rejected' && !reason) {
-      setBanner('Please provide a clear rejection reason so the campus gate displays why entry is blocked.');
+      setBanner(
+        lang === 'ar'
+          ? 'يرجى كتابة سبب رفض واضح حتى تعرضه البوابة للطالب غدًا.'
+          : 'Please provide a clear rejection reason so the campus gate displays why entry is blocked.'
+      );
       return;
     }
     setBusy(true);
@@ -167,10 +182,14 @@ export function AdminPortalClient({
         p_reason: reason || undefined,
       });
       if (error) throw error;
-      setBanner(`Enrollment marked ${decision.toUpperCase()}.`);
+      setBanner(
+        lang === 'ar'
+          ? `تم تحديث حالة الطلب إلى: ${getEnrollmentStatusLabel(decision, lang)}`
+          : `Enrollment marked ${decision.toUpperCase()}.`
+      );
       await refreshAll();
     } catch (err) {
-      setBanner(err instanceof Error ? err.message : 'Review failed.');
+      setBanner(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
@@ -180,7 +199,11 @@ export function AdminPortalClient({
     const isCurrentlySusp = stu.enrollment_status === 'suspended';
     const reason = suspReasons[stu.id]?.trim() || '';
     if (!isCurrentlySusp && !reason) {
-      setBanner(`Enter a suspension reason for ${stu.full_name} before suspending.`);
+      setBanner(
+        lang === 'ar'
+          ? `اكتب سبب إيقاف الطالب ${stu.full_name} قبل تفعيل المنع.`
+          : `Enter a suspension reason for ${stu.full_name} before suspending.`
+      );
       return;
     }
     setBusy(true);
@@ -191,10 +214,14 @@ export function AdminPortalClient({
         p_reason: !isCurrentlySusp ? reason : undefined,
       });
       if (error) throw error;
-      setBanner(`${stu.full_name} ${!isCurrentlySusp ? 'SUSPENDED' : 'RESTORED'}.`);
+      setBanner(
+        lang === 'ar'
+          ? `${stu.full_name}: ${!isCurrentlySusp ? 'تم الإيقاف ومنع الدخول' : 'تم رفع الإيقاف'}`
+          : `${stu.full_name} ${!isCurrentlySusp ? 'SUSPENDED' : 'RESTORED'}.`
+      );
       await refreshAll();
     } catch (err) {
-      setBanner(err instanceof Error ? err.message : 'Suspension update failed.');
+      setBanner(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
@@ -211,19 +238,22 @@ export function AdminPortalClient({
           .from('enrollment-images')
           .remove(res.cleared_storage_paths);
         if (rmErr) {
-          throw new Error(`Vectors erased, storage cleanup error: ${rmErr.message}`);
+          throw new Error(rmErr.message);
         }
       }
-      setBanner('Student biometric vectors & private storage images erased.');
+      setBanner(t('enrollErasedBanner'));
       await refreshAll();
     } catch (err) {
-      setBanner(err instanceof Error ? err.message : 'Biometric wipe failed.');
+      setBanner(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleResolveDispute(disputeId: string, resolution: 'confirmed_student_right' | 'confirmed_system_correct') {
+  async function handleResolveDispute(
+    disputeId: string,
+    resolution: 'confirmed_student_right' | 'confirmed_system_correct'
+  ) {
     setBusy(true);
     try {
       const { error } = await supabase.rpc('review_access_dispute', {
@@ -234,10 +264,10 @@ export function AdminPortalClient({
         p_excuse_session: resolution === 'confirmed_student_right',
       });
       if (error) throw error;
-      setBanner(`Dispute marked ${resolution}.`);
+      setBanner(getDisputeStatusLabel(resolution, lang));
       await refreshAll();
     } catch (err) {
-      setBanner(err instanceof Error ? err.message : 'Failed to resolve dispute.');
+      setBanner(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
@@ -264,10 +294,14 @@ export function AdminPortalClient({
         status: 'active',
       });
       if (error) throw error;
-      setBanner(`Created ${newSectionLabel} (${boundedCap} seats).`);
+      setBanner(
+        lang === 'ar'
+          ? `تم فتح الموعد ${newSectionLabel} بسعة ${boundedCap} مقعدًا.`
+          : `Created ${newSectionLabel} (${boundedCap} seats).`
+      );
       await refreshAll();
     } catch (err) {
-      setBanner(err instanceof Error ? err.message : 'Failed to create session.');
+      setBanner(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
@@ -278,10 +312,14 @@ export function AdminPortalClient({
     try {
       const { error } = await supabase.from('profiles').update({ role: nextRole }).eq('id', profileId);
       if (error) throw error;
-      setBanner(`Updated role to ${nextRole}.`);
+      setBanner(
+        lang === 'ar'
+          ? `تم تحديث دور الحساب إلى: ${getRoleLabel(nextRole, lang)}`
+          : `Updated role to ${nextRole}.`
+      );
       await refreshAll();
     } catch (err) {
-      setBanner(err instanceof Error ? err.message : 'Role update failed.');
+      setBanner(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
@@ -296,16 +334,15 @@ export function AdminPortalClient({
   );
 
   return (
-    <div className="min-h-screen bg-[#F7F5EF]">
+    <div className="flex min-h-screen flex-col bg-[#F7F5EF]">
       <PortalNav userEmail={userEmail} userName={userName} role={role} />
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 md:px-6">
-        {/* Notifications Strip */}
+      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         {unreadNotifications.length > 0 && (
           <section className="buc-card border-[#F29B4A] bg-[#FFF3E6] p-4">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#994606]">
                 <Bell className="h-4 w-4" />
-                Actionable Notifications ({unreadNotifications.length})
+                {t('admNotifTitle')} ({unreadNotifications.length})
               </h2>
               <button
                 type="button"
@@ -315,7 +352,7 @@ export function AdminPortalClient({
                 }}
                 className="text-xs font-semibold text-[#994606] hover:underline"
               >
-                Mark All Read
+                {t('admMarkAllRead')}
               </button>
             </div>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -332,26 +369,31 @@ export function AdminPortalClient({
         {banner && (
           <div className="flex items-center justify-between rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-xs font-semibold text-[#14213D]">
             <span>{banner}</span>
-            <button type="button" onClick={() => setBanner(null)} className="text-[#5E6878]">✕</button>
+            <button type="button" onClick={() => setBanner(null)} className="text-[#5E6878]">
+              ✕
+            </button>
           </div>
         )}
 
-        {/* Tabs */}
         <div className="flex flex-wrap gap-2">
           {[
-            { id: 'approvals', label: `Approvals & Provisional (${enrollments.length})`, icon: <ClipboardCheck className="h-4 w-4" /> },
-            { id: 'students', label: `Students & Suspensions (${students.length})`, icon: <Users className="h-4 w-4" /> },
-            { id: 'disputes', label: `Human Dispute Review (${disputes.filter((d) => d.status === 'open').length})`, icon: <Scale className="h-4 w-4" /> },
-            { id: 'schedules', label: `Rooms & 60-Seat Slots (${sessions.length})`, icon: <Building2 className="h-4 w-4" /> },
-            { id: 'roles', label: `Access Roles (${profiles.length})`, icon: <UserCog className="h-4 w-4" /> },
-            { id: 'audit', label: `Audit Logs (${auditLogs.length})`, icon: <Shield className="h-4 w-4" /> },
+            { id: 'approvals', label: `${t('admTabApprovals')} (${enrollments.length})`, icon: <ClipboardCheck className="h-4 w-4" /> },
+            { id: 'students', label: `${t('admTabStudents')} (${students.length})`, icon: <Users className="h-4 w-4" /> },
+            {
+              id: 'disputes',
+              label: `${t('admTabDisputes')} (${disputes.filter((d) => d.status === 'open').length})`,
+              icon: <Scale className="h-4 w-4" />,
+            },
+            { id: 'schedules', label: `${t('admTabSchedules')} (${sessions.length})`, icon: <Building2 className="h-4 w-4" /> },
+            { id: 'roles', label: `${t('admTabRoles')} (${profiles.length})`, icon: <UserCog className="h-4 w-4" /> },
+            { id: 'audit', label: `${t('admTabAudit')} (${auditLogs.length})`, icon: <Shield className="h-4 w-4" /> },
           ].map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id as typeof tab)}
               className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                tab === item.id ? 'bg-[#B5570B] text-white' : 'bg-[#FFFDF8] text-[#3E4A5C] border border-[#E4DFD3]'
+                tab === item.id ? 'bg-[#B5570B] text-white' : 'border border-[#E4DFD3] bg-[#FFFDF8] text-[#3E4A5C]'
               }`}
             >
               {item.icon}
@@ -360,33 +402,33 @@ export function AdminPortalClient({
           ))}
         </div>
 
-        {/* TAB 1: Biometric Approvals & Next-Day Gate Provisional Confirmation */}
         {tab === 'approvals' && (
           <section className="space-y-4">
             {enrollments.length === 0 ? (
-              <div className="buc-card p-8 text-center text-sm text-[#5E6878]">
-                No pending or provisional biometric registrations require review right now.
-              </div>
+              <div className="buc-card p-8 text-center text-sm text-[#5E6878]">{t('admNoPendingApprovals')}</div>
             ) : (
               enrollments.map((enr) => (
                 <div key={enr.id} className="buc-card space-y-4 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-base font-bold text-[#14213D]">
-                          {enr.students?.full_name || 'Student'}
+                          {enr.students?.full_name || getRoleLabel('student', lang)}
                         </h3>
-                        <span className="font-mono text-xs text-[#5E6878]">
+                        <span className="font-mono text-xs text-[#5E6878]" dir="ltr">
                           #{enr.students?.university_student_number}
                         </span>
-                        <StatusBadge tone={toneForEnrollment(enr.status)}>{enr.status}</StatusBadge>
+                        <StatusBadge tone={toneForEnrollment(enr.status)}>
+                          {getEnrollmentStatusLabel(enr.status, lang)}
+                        </StatusBadge>
                         {enr.registered_by_role === 'operator' && (
-                          <StatusBadge tone="amber">GATE PROVISIONAL 24H</StatusBadge>
+                          <StatusBadge tone="amber">{t('admGateProvBadge')}</StatusBadge>
                         )}
                       </div>
                       <p className="mt-1 text-xs text-[#5E6878]">
-                        Poses: {enr.face_samples?.length ?? 0} · Model: {enr.model_version} · ID Verified:{' '}
-                        {enr.id_card_verified ? 'Yes' : 'Self-Submitted'}
+                        {t('admPosesWord')} {enr.face_samples?.length ?? 0} · {t('admModelWord')}{' '}
+                        <span dir="ltr">{enr.model_version}</span> · {t('admIdVerifiedWord')}{' '}
+                        {enr.id_card_verified ? t('admYes') : t('admSelfSubmitted')}
                       </p>
                     </div>
 
@@ -396,7 +438,7 @@ export function AdminPortalClient({
                       className="buc-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
                     >
                       <Eye className="h-3.5 w-3.5" />
-                      Inspect Private Photos (60s Signed URL)
+                      {t('admInspectPhotos')}
                     </button>
                   </div>
 
@@ -421,12 +463,12 @@ export function AdminPortalClient({
                       className="buc-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      Approve Student Permanently
+                      {t('admApproveBtn')}
                     </button>
                     <input
                       value={rejectReasons[enr.id] || ''}
                       onChange={(e) => setRejectReasons((prev) => ({ ...prev, [enr.id]: e.target.value }))}
-                      placeholder="Mandatory rejection reason (shown at campus gate tomorrow)..."
+                      placeholder={t('admRejectPh')}
                       className="flex-1 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs"
                     />
                     <button
@@ -436,7 +478,7 @@ export function AdminPortalClient({
                       className="inline-flex items-center gap-1.5 rounded-xl border border-[#B91C1C] bg-[#FEF2F2] px-4 py-2 text-xs font-semibold text-[#991B1B]"
                     >
                       <XCircle className="h-4 w-4" />
-                      Reject
+                      {t('admRejectBtn')}
                     </button>
                   </div>
                 </div>
@@ -445,13 +487,12 @@ export function AdminPortalClient({
           </section>
         )}
 
-        {/* TAB 2: Students & Explicit Administrative Suspensions */}
         {tab === 'students' && (
           <section className="buc-card space-y-4 p-6">
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search student by name or university ID #..."
+              placeholder={t('admSearchStudentPh')}
               className="w-full max-w-md rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2 text-sm"
             />
             <div className="space-y-3">
@@ -460,17 +501,21 @@ export function AdminPortalClient({
                 return (
                   <div key={stu.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] p-4 text-xs">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-[#14213D]">{stu.full_name}</span>
-                        <span className="font-mono text-[#5E6878]">#{stu.university_student_number}</span>
-                        <StatusBadge tone={toneForEnrollment(stu.enrollment_status)}>{stu.enrollment_status}</StatusBadge>
+                        <span className="font-mono text-[#5E6878]" dir="ltr">
+                          #{stu.university_student_number}
+                        </span>
+                        <StatusBadge tone={toneForEnrollment(stu.enrollment_status)}>
+                          {getEnrollmentStatusLabel(stu.enrollment_status, lang)}
+                        </StatusBadge>
                         <StatusBadge tone={toneForWarning(stu.warning_level)}>
-                          {stu.attendance_points} pts ({stu.warning_level})
+                          {stu.attendance_points} {t('stuPtsWord')} ({getWarningLabel(stu.warning_level, lang)})
                         </StatusBadge>
                       </div>
                       {(stu.suspension_reason || stu.denial_reason) && (
                         <p className="mt-1 font-medium text-[#991B1B]">
-                          Active Block Reason: {stu.suspension_reason || stu.denial_reason}
+                          {t('admBlockReasonPrefix')} {stu.suspension_reason || stu.denial_reason}
                         </p>
                       )}
                     </div>
@@ -480,7 +525,7 @@ export function AdminPortalClient({
                         <input
                           value={suspReasons[stu.id] || ''}
                           onChange={(e) => setSuspReasons((p) => ({ ...p, [stu.id]: e.target.value }))}
-                          placeholder="Suspension reason shown at gate..."
+                          placeholder={t('admSuspReasonPh')}
                           className="rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-1.5 text-xs"
                         />
                       )}
@@ -490,21 +535,21 @@ export function AdminPortalClient({
                         onClick={() => handleToggleSuspension(stu)}
                         className={`rounded-lg px-3 py-1.5 font-semibold ${
                           isSusp
-                            ? 'bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]'
-                            : 'bg-[#FEF2F2] text-[#991B1B] border border-[#FECACA]'
+                            ? 'border border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                            : 'border border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]'
                         }`}
                       >
-                        {isSusp ? 'Lift Suspension' : 'Suspend Entry'}
+                        {isSusp ? t('admLiftSuspBtn') : t('admSuspendBtn')}
                       </button>
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => handleEraseBiometrics(stu.id)}
                         className="buc-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[#991B1B]"
-                        title="Erase Face Embeddings"
+                        title={t('admWipeBtn')}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        Wipe
+                        {t('admWipeBtn')}
                       </button>
                     </div>
                   </div>
@@ -514,18 +559,17 @@ export function AdminPortalClient({
           </section>
         )}
 
-        {/* TAB 3: Human-in-the-Loop Access Disputes */}
         {tab === 'disputes' && (
           <section className="space-y-3">
             {disputes.length === 0 ? (
-              <div className="buc-card p-8 text-center text-sm text-[#5E6878]">No disputes submitted yet.</div>
+              <div className="buc-card p-8 text-center text-sm text-[#5E6878]">{t('admNoDisputes')}</div>
             ) : (
               disputes.map((d) => (
                 <div key={d.id} className="buc-card flex flex-wrap items-center justify-between gap-3 p-5 text-xs">
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-[#14213D]">
-                        {d.students?.full_name} (#{d.students?.university_student_number})
+                        {d.students?.full_name} (<span dir="ltr">#{d.students?.university_student_number}</span>)
                       </span>
                       <StatusBadge
                         tone={
@@ -536,11 +580,15 @@ export function AdminPortalClient({
                             : 'warning'
                         }
                       >
-                        {d.status}
+                        {getDisputeStatusLabel(d.status, lang)}
                       </StatusBadge>
                     </div>
-                    <p className="mt-1 font-medium text-[#991B1B]">System Reason: {d.system_denial_reason}</p>
-                    <p className="mt-0.5 text-[#3E4A5C]">Complaint: {d.student_message}</p>
+                    <p className="mt-1 font-medium text-[#991B1B]">
+                      {t('admSysReasonPrefix')} {getSystemReasonLabel(d.system_denial_reason, lang)}
+                    </p>
+                    <p className="mt-0.5 text-[#3E4A5C]">
+                      {t('admComplaintPrefix')} {d.student_message}
+                    </p>
                   </div>
 
                   {d.status === 'open' && (
@@ -550,7 +598,7 @@ export function AdminPortalClient({
                         onChange={(e) => setReassignMap((p) => ({ ...p, [d.id]: e.target.value }))}
                         className="rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-2.5 py-1.5 text-xs"
                       >
-                        <option value="">Keep current section</option>
+                        <option value="">{t('admKeepSectionOpt')}</option>
                         {sessions
                           .filter((s) => {
                             const originCourseId = d.class_session_id
@@ -560,7 +608,7 @@ export function AdminPortalClient({
                           })
                           .map((s) => (
                             <option key={s.id} value={s.id}>
-                              Move to {s.courses?.course_code} · {s.section_label} ({s.classrooms?.room_number})
+                              {t('admMoveToPrefix')} {s.courses?.course_code} · {s.section_label} ({s.classrooms?.room_number})
                             </option>
                           ))}
                       </select>
@@ -588,10 +636,9 @@ export function AdminPortalClient({
           </section>
         )}
 
-        {/* TAB 4: Classrooms & 60-Seat Slots */}
         {tab === 'schedules' && (
           <section className="buc-card space-y-5 p-6">
-            <h2 className="text-base font-bold text-[#14213D]">Create Lecture Slot (60-Seat Allocator Pool)</h2>
+            <h2 className="text-base font-bold text-[#14213D]">{t('admCreateSlotTitle')}</h2>
             <form onSubmit={handleCreateSession} className="grid gap-3 sm:grid-cols-4">
               <select
                 value={newCourseId}
@@ -599,7 +646,9 @@ export function AdminPortalClient({
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs"
               >
                 {courses.map((c) => (
-                  <option key={c.id} value={c.id}>{c.course_code} — {c.course_name}</option>
+                  <option key={c.id} value={c.id}>
+                    {c.course_code} — {c.course_name}
+                  </option>
                 ))}
               </select>
               <select
@@ -608,13 +657,15 @@ export function AdminPortalClient({
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs"
               >
                 {(lectureRooms.length ? lectureRooms : classrooms).map((r) => (
-                  <option key={r.id} value={r.id}>{r.room_number} (cap {r.capacity})</option>
+                  <option key={r.id} value={r.id}>
+                    {r.room_number} ({t('admCapPrefix')} {r.capacity})
+                  </option>
                 ))}
               </select>
               <input
                 value={newSectionLabel}
                 onChange={(e) => setNewSectionLabel(e.target.value)}
-                placeholder="Section Label"
+                placeholder={t('admSectionPh')}
                 maxLength={20}
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs"
               />
@@ -625,10 +676,10 @@ export function AdminPortalClient({
                   max={500}
                   value={newMaxCap}
                   onChange={(e) => setNewMaxCap(Number(e.target.value))}
-                  className="w-20 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-2 py-2 text-xs font-mono"
+                  className="w-20 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-2 py-2 font-mono text-xs"
                 />
                 <button type="submit" disabled={busy} className="buc-btn-primary flex-1 px-3 py-2 text-xs">
-                  Open 2h Slot Now
+                  {t('admOpenSlotBtn')}
                 </button>
               </div>
             </form>
@@ -637,14 +688,19 @@ export function AdminPortalClient({
               {sessions.map((s) => (
                 <div key={s.id} className="rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] p-4 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-[#B5570B]">{s.courses?.course_code} · {s.section_label}</span>
+                    <span className="font-mono font-bold text-[#B5570B]" dir="ltr">
+                      {s.courses?.course_code} · {s.section_label}
+                    </span>
                     <StatusBadge tone={s.enrolled_seat_count >= s.max_capacity ? 'danger' : 'success'}>
-                      {s.enrolled_seat_count}/{s.max_capacity} seats
+                      {s.enrolled_seat_count}/{s.max_capacity} {t('stuSeatsWord')}
                     </StatusBadge>
                   </div>
-                  <p className="mt-1 text-[#14213D] font-semibold">Room {s.classrooms?.room_number}</p>
+                  <p className="mt-1 font-semibold text-[#14213D]">
+                    {t('stuRoomPrefix')} {s.classrooms?.room_number}
+                  </p>
                   <p className="mt-0.5 text-[11px] text-[#5E6878]">
-                    {new Date(s.scheduled_start).toLocaleString()} · Grace {s.late_grace_minutes}m
+                    <span dir="ltr">{new Date(s.scheduled_start).toLocaleString()}</span> · {t('opGracePrefix')}{' '}
+                    {s.late_grace_minutes}m
                   </p>
                 </div>
               ))}
@@ -652,15 +708,16 @@ export function AdminPortalClient({
           </section>
         )}
 
-        {/* TAB 5: Staff & Role Assignment */}
         {tab === 'roles' && (
           <section className="buc-card space-y-3 p-6">
-            <h2 className="text-base font-bold text-[#14213D]">Account Role Governance (Least-Privilege RBAC)</h2>
+            <h2 className="text-base font-bold text-[#14213D]">{t('admRoleGovTitle')}</h2>
             {profiles.map((p) => (
               <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] px-4 py-3 text-xs">
                 <div>
                   <p className="font-bold text-[#14213D]">{p.full_name}</p>
-                  <p className="text-[#5E6878]">{p.email}</p>
+                  <p className="text-[#5E6878]" dir="ltr">
+                    {p.email}
+                  </p>
                 </div>
                 <select
                   value={p.role}
@@ -668,37 +725,38 @@ export function AdminPortalClient({
                   onChange={(e) => handleChangeRole(p.id, e.target.value as Database['public']['Enums']['user_role'])}
                   className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-1.5 font-semibold"
                 >
-                  <option value="student">student</option>
-                  <option value="operator">operator (cameraman)</option>
-                  <option value="teacher">teacher (lecturer)</option>
-                  <option value="admin">admin</option>
+                  <option value="student">{getRoleLabel('student', lang)}</option>
+                  <option value="operator">{getRoleLabel('operator', lang)}</option>
+                  <option value="teacher">{getRoleLabel('teacher', lang)}</option>
+                  <option value="admin">{getRoleLabel('admin', lang)}</option>
                 </select>
               </div>
             ))}
           </section>
         )}
 
-        {/* TAB 6: Immutable Audit Logs */}
         {tab === 'audit' && (
           <section className="buc-card overflow-x-auto p-6">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead>
                 <tr className="border-b border-[#E4DFD3] text-[#5E6878]">
-                  <th className="py-2 pr-3">Timestamp</th>
-                  <th className="py-2 pr-3">Action</th>
-                  <th className="py-2 pr-3">Entity</th>
-                  <th className="py-2">Details</th>
+                  <th className="py-2 pe-3">{t('admColTime')}</th>
+                  <th className="py-2 pe-3">{t('admColAction')}</th>
+                  <th className="py-2 pe-3">{t('admColEntity')}</th>
+                  <th className="py-2">{t('admColDetails')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EDE7DA]">
                 {auditLogs.map((log) => (
                   <tr key={log.id}>
-                    <td className="py-2 pr-3 font-mono text-[11px] text-[#5E6878]">
+                    <td className="py-2 pe-3 font-mono text-[11px] text-[#5E6878]" dir="ltr">
                       {new Date(log.created_at).toLocaleString()}
                     </td>
-                    <td className="py-2 pr-3 font-semibold text-[#14213D]">{log.action}</td>
-                    <td className="py-2 pr-3 font-mono text-[11px]">{log.entity_type}</td>
-                    <td className="py-2 font-mono text-[11px] text-[#3E4A5C]">
+                    <td className="py-2 pe-3 font-semibold text-[#14213D]">{log.action}</td>
+                    <td className="py-2 pe-3 font-mono text-[11px]" dir="ltr">
+                      {log.entity_type}
+                    </td>
+                    <td className="py-2 font-mono text-[11px] text-[#3E4A5C]" dir="ltr">
                       {JSON.stringify(log.details)}
                     </td>
                   </tr>
@@ -708,6 +766,7 @@ export function AdminPortalClient({
           </section>
         )}
       </main>
+      <PortalFooter />
     </div>
   );
 }

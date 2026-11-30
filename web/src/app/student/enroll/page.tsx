@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, CheckCircle2, Shield, Trash2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { PortalNav } from '@/components/PortalNav';
+import { PortalFooter, PortalNav } from '@/components/PortalNav';
 import { CapturedPoseSample, FaceEnrollCamera } from '@/components/FaceEnrollCamera';
 import { VISION_CONFIG } from '@/lib/vision/config';
 import { useLang } from '@/components/LanguageProvider';
@@ -41,20 +41,20 @@ export default function StudentEnrollPage() {
       const { data: stu } = await supabase.from('students').select('*').eq('profile_id', user.id).maybeSingle();
       if (stu) setStudent(stu);
     }
-    load();
+    void load();
   }, [supabase]);
 
   async function handleSamplesReady(samples: CapturedPoseSample[]) {
     if (!student || !consent) return;
     if (student.enrollment_status === 'suspended') {
       setErrorMsg(
-        `Account suspended: ${student.suspension_reason || 'Contact Student Affairs before updating biometrics.'}`
+        `${t('enrollSuspendedPrefix')} ${student.suspension_reason || t('enrollSuspendedFallback')}`
       );
       return;
     }
     setBusy(true);
     setErrorMsg(null);
-    setStatusBanner('Uploading private biometric samples & saving 512-d embeddings...');
+    setStatusBanner(t('enrollUploadingBanner'));
     try {
       const folderTs = Date.now();
       const sampleMeta = [];
@@ -88,11 +88,9 @@ export default function StudentEnrollPage() {
       });
       if (rpcErr) throw rpcErr;
 
-      setStatusBanner(
-        'Submitted 5 pose vectors successfully! Admin has been notified for identity approval.'
-      );
+      setStatusBanner(t('enrollSuccessBanner'));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Enrollment save failed.');
+      setErrorMsg(err instanceof Error ? err.message : t('authErrGeneric'));
       setStatusBanner(null);
     } finally {
       setBusy(false);
@@ -114,28 +112,28 @@ export default function StudentEnrollPage() {
           .from('enrollment-images')
           .remove(res.cleared_storage_paths);
         if (rmErr) {
-          throw new Error(`Vectors erased, but image cleanup returned: ${rmErr.message}`);
+          throw new Error(rmErr.message);
         }
       }
-      setStatusBanner('Biometric vectors & private images completely erased (Egypt PDP Law No. 151/2020).');
+      setStatusBanner(t('enrollErasedBanner'));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to erase biometrics.');
+      setErrorMsg(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F5EF]">
+    <div className="flex min-h-screen flex-col bg-[#F7F5EF]">
       <PortalNav userEmail={userEmail} userName={userName} role={role} />
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6 md:px-6">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/student"
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#B5570B] hover:underline"
           >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Student Portal
+            <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
+            {t('enrollBackBtn')}
           </Link>
           {student && (
             <button
@@ -150,15 +148,13 @@ export default function StudentEnrollPage() {
           )}
         </div>
 
-        <section className="buc-card p-6">
-          <h1 className="text-xl font-bold text-[#14213D]">Guided 5-Pose Biometric Enrollment</h1>
-          <p className="mt-1 text-xs text-[#5E6878]">
-            Runs entirely on your device using InsightFace SCRFD-500M &amp; MobileFaceNet (`buffalo_sc_mbf_v1`). Only unit vectors are matched for campus gates.
-          </p>
+        <section className="buc-card p-6 lg:p-8">
+          <h1 className="text-xl font-bold text-[#14213D]">{t('enrollHeading')}</h1>
+          <p className="mt-1 text-xs text-[#5E6878]">{t('enrollSubheading')}</p>
 
           {!student ? (
             <div className="mt-4 rounded-xl border border-[#FDE68A] bg-[#FEF3C7] p-4 text-sm text-[#92400E]">
-              Please create/link your University Student record on the Student Portal first.
+              {t('enrollNeedProfile')}
             </div>
           ) : (
             <div className="mt-5 space-y-5">
@@ -170,8 +166,8 @@ export default function StudentEnrollPage() {
                   className="mt-0.5 h-4 w-4 accent-[#B5570B]"
                 />
                 <span>
-                  <strong className="text-[#14213D]">Egypt Personal Data Protection Law No. 151/2020 Consent:</strong>{' '}
-                  I voluntarily consent to generating 512-dimensional facial embeddings solely for BUC campus gate access &amp; classroom attendance. No classroom video/photos are stored, and I can erase my biometrics anytime.
+                  <strong className="text-[#14213D]">{t('enrollConsentBold')}</strong>{' '}
+                  {t('enrollConsentBody')}
                 </span>
               </label>
 
@@ -195,14 +191,13 @@ export default function StudentEnrollPage() {
                   onComplete={handleSamplesReady}
                 />
               ) : (
-                <p className="text-xs italic text-[#5E6878]">
-                  Check the biometric consent box above to activate camera pose capture.
-                </p>
+                <p className="text-xs italic text-[#5E6878]">{t('enrollConsentPrompt')}</p>
               )}
             </div>
           )}
         </section>
       </main>
+      <PortalFooter />
     </div>
   );
 }

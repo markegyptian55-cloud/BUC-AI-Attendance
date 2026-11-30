@@ -5,6 +5,8 @@ import { AlertCircle, Camera, CheckCircle2, RotateCcw, Upload } from 'lucide-rea
 import { PoseLabel, VISION_CONFIG } from '@/lib/vision/config';
 import { detectAndEmbedFaces } from '@/lib/vision/modelLoader';
 import { cosineSimilarity } from '@/lib/offline/gateOfflineDb';
+import { useLang } from '@/components/LanguageProvider';
+import { getSystemReasonLabel, TranslationKey } from '@/lib/i18n';
 
 export interface CapturedPoseSample {
   pose_label: Exclude<PoseLabel, 'id_card'>;
@@ -17,12 +19,20 @@ export interface CapturedPoseSample {
   previewUrl: string;
 }
 
-const POSE_PROMPTS: Record<Exclude<PoseLabel, 'id_card'>, { en: string; ar: string }> = {
-  center: { en: 'Look straight into the camera', ar: 'انظر مباشرة إلى الكاميرا' },
-  left: { en: 'Turn your face slightly LEFT', ar: 'لف وجهك قليلاً نحو اليسار' },
-  right: { en: 'Turn your face slightly RIGHT', ar: 'لف وجهك قليلاً نحو اليمين' },
-  up: { en: 'Tilt chin slightly UP', ar: 'ارفع ذقنك للأعلى قليلاً' },
-  down: { en: 'Tilt chin slightly DOWN', ar: 'اخفض ذقنك للأسفل قليلاً' },
+const POSE_PROMPT_KEYS: Record<Exclude<PoseLabel, 'id_card'>, TranslationKey> = {
+  center: 'posePromptCenter',
+  left: 'posePromptLeft',
+  right: 'posePromptRight',
+  up: 'posePromptUp',
+  down: 'posePromptDown',
+};
+
+const POSE_CHIP_KEYS: Record<Exclude<PoseLabel, 'id_card'>, TranslationKey> = {
+  center: 'poseCenterLabel',
+  left: 'poseLeftLabel',
+  right: 'poseRightLabel',
+  up: 'poseUpLabel',
+  down: 'poseDownLabel',
 };
 
 export function FaceEnrollCamera({
@@ -32,6 +42,7 @@ export function FaceEnrollCamera({
   requiredPoses?: Array<Exclude<PoseLabel, 'id_card'>>;
   onComplete: (samples: CapturedPoseSample[]) => void;
 }) {
+  const { lang, t } = useLang();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -39,7 +50,8 @@ export function FaceEnrollCamera({
   const previewUrlsRef = useRef<string[]>([]);
 
   const [captured, setCaptured] = useState<CapturedPoseSample[]>([]);
-  const [liveStatus, setLiveStatus] = useState<string>('Initializing Edge AI camera...');
+  const [statusKey, setStatusKey] = useState<TranslationKey>('camInitializing');
+  const [customStatus, setCustomStatus] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -54,7 +66,7 @@ export function FaceEnrollCamera({
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
       streamRef.current = null;
     }
   }, []);
@@ -75,7 +87,7 @@ export function FaceEnrollCamera({
           audio: false,
         });
         if (!active) {
-          stream.getTracks().forEach((t) => t.stop());
+          stream.getTracks().forEach((tr) => tr.stop());
           return;
         }
         streamRef.current = stream;
@@ -83,13 +95,15 @@ export function FaceEnrollCamera({
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => undefined);
           setCameraReady(true);
-          setLiveStatus('Camera ready — align your face inside the oval.');
+          setCustomStatus(null);
+          setStatusKey('camReady');
         }
       } catch {
-        setLiveStatus('Camera permission blocked or unavailable — use Photo Upload below.');
+        setCustomStatus(null);
+        setStatusKey('camBlockedFallback');
       }
     }
-    startCamera();
+    void startCamera();
     return () => {
       active = false;
       stopStream();
@@ -109,31 +123,43 @@ export function FaceEnrollCamera({
 
       const results = await detectAndEmbedFaces(rgba, width, height, 2);
       if (results.length === 0) {
-        setErrorMsg('NO_FACE_DETECTED: Center your face clearly in well-lit frame.');
+        setErrorMsg(
+          getSystemReasonLabel('NO_FACE_DETECTED: Center your face clearly in well-lit frame.', lang)
+        );
         return;
       }
       if (results.length > 1) {
-        setErrorMsg('MULTIPLE_FACES_DETECTED: Only one person should appear during enrollment.');
+        setErrorMsg(
+          getSystemReasonLabel(
+            'MULTIPLE_FACES_DETECTED: Only one person should appear during enrollment.',
+            lang
+          )
+        );
         return;
       }
 
       const { quality, embedding } = results[0];
       if (!quality.ok) {
-        setErrorMsg(quality.reason || 'Image quality check failed.');
+        setErrorMsg(getSystemReasonLabel(quality.reason || 'Image quality check failed.', lang));
         return;
       }
 
       if (strictPoseMatch && target !== 'center' && quality.pose === 'center') {
-        setErrorMsg(`POSE_HINT: Please ${POSE_PROMPTS[target].en.toLowerCase()} (detected ${quality.pose}).`);
+        setErrorMsg(
+          lang === 'ar'
+            ? `${t(POSE_PROMPT_KEYS[target])} (الزاوية المرصودة: أمام)`
+            : `POSE_HINT: Please ${t(POSE_PROMPT_KEYS[target]).toLowerCase()} (detected ${quality.pose}).`
+        );
         return;
       }
 
-      // Cross-pose consistency check against already-captured angles (>= 0.40)
       for (const prev of captured) {
         const sim = cosineSimilarity(embedding, prev.vector);
         if (sim < VISION_CONFIG.crossPoseConsistencyFloor) {
           setErrorMsg(
-            `CROSS_POSE_MISMATCH (${sim.toFixed(2)}): Detected face differs from initial angle. Restart capture.`
+            lang === 'ar'
+              ? `تباين في الهوية (${sim.toFixed(2)}): الوجه الملتقط لا يطابق الزاوية الأولى. أعد المحاولة.`
+              : `CROSS_POSE_MISMATCH (${sim.toFixed(2)}): Detected face differs from initial angle. Restart capture.`
           );
           return;
         }
@@ -163,14 +189,14 @@ export function FaceEnrollCamera({
       const nextList = [...captured, sample];
       setCaptured(nextList);
       setErrorMsg(null);
-      setLiveStatus(`Captured "${target}" pose (${quality.qualityScore}% quality).`);
+      setCustomStatus(`${t(POSE_CHIP_KEYS[target])} · ${t('camCapturedMsg')} ${quality.qualityScore}%`);
 
       if (nextList.length >= requiredPoses.length) {
         stopStream();
         onComplete(nextList);
       }
     },
-    [captured, onComplete, requiredPoses.length, stopStream]
+    [captured, lang, onComplete, requiredPoses.length, stopStream, t]
   );
 
   async function handleCaptureClick(strictPoseMatch = false) {
@@ -190,7 +216,7 @@ export function FaceEnrollCamera({
       const imageData = ctx.getImageData(0, 0, w, h);
       await processFramePixels(imageData.data, w, h, canvas, strictPoseMatch);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Vision capture failed.');
+      setErrorMsg(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
     }
@@ -216,7 +242,7 @@ export function FaceEnrollCamera({
       const imageData = ctx.getImageData(0, 0, w, h);
       await processFramePixels(imageData.data, w, h, canvas, false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Photo upload failed.');
+      setErrorMsg(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setBusy(false);
       e.target.value = '';
@@ -227,6 +253,7 @@ export function FaceEnrollCamera({
     captured.forEach((c) => URL.revokeObjectURL(c.previewUrl));
     setCaptured([]);
     setErrorMsg(null);
+    setCustomStatus(null);
   }
 
   return (
@@ -239,15 +266,15 @@ export function FaceEnrollCamera({
             return (
               <span
                 key={pose}
-                className={`rounded-full px-3 py-1 text-xs font-semibold uppercase ${
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
                   done
-                    ? 'bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]'
+                    ? 'border border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
                     : current
                     ? 'bg-[#B5570B] text-white'
                     : 'bg-[#EDE7DA] text-[#5E6878]'
                 }`}
               >
-                {done ? `✓ ${pose}` : pose}
+                {done ? `✓ ${t(POSE_CHIP_KEYS[pose])}` : t(POSE_CHIP_KEYS[pose])}
               </span>
             );
           })}
@@ -259,15 +286,14 @@ export function FaceEnrollCamera({
             className="buc-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset Poses
+            {t('camResetPoses')}
           </button>
         )}
       </div>
 
       {targetPose && (
         <div className="rounded-xl border border-[#F29B4A] bg-[#FFF3E6] px-4 py-2.5 text-sm font-semibold text-[#994606]">
-          Step {nextPoseIndex + 1}/{requiredPoses.length}: {POSE_PROMPTS[targetPose].en} ·{' '}
-          <span className="font-normal">{POSE_PROMPTS[targetPose].ar}</span>
+          {t('camStepLabel')} {nextPoseIndex + 1}/{requiredPoses.length}: {t(POSE_PROMPT_KEYS[targetPose])}
         </div>
       )}
 
@@ -291,8 +317,8 @@ export function FaceEnrollCamera({
           <div className="h-48 w-36 rounded-[50%] border-2 border-dashed border-[#F29B4A]/90 shadow-[0_0_0_9999px_rgba(20,33,61,0.22)]" />
         </div>
         <div className="absolute right-3 bottom-3 left-3 flex items-center justify-between rounded-lg bg-[#14213D]/80 px-3 py-1.5 text-xs text-[#FFFDF8]">
-          <span>{liveStatus}</span>
-          <span className="tabular-nums font-mono">
+          <span>{customStatus ?? t(statusKey)}</span>
+          <span className="tabular-nums font-mono" dir="ltr">
             {captured.length}/{requiredPoses.length}
           </span>
         </div>
@@ -307,7 +333,7 @@ export function FaceEnrollCamera({
             className="buc-btn-primary inline-flex flex-1 items-center justify-center gap-2 px-4 py-2.5 text-sm"
           >
             <Camera className="h-4 w-4" />
-            {busy ? 'Analyzing ONNX Frame...' : `Capture "${targetPose}" Angle`}
+            {busy ? t('camAnalyzing') : `${t('camCaptureBtn')} ${t(POSE_CHIP_KEYS[targetPose])}`}
           </button>
 
           <button
@@ -317,7 +343,7 @@ export function FaceEnrollCamera({
             className="buc-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-sm"
           >
             <Upload className="h-4 w-4" />
-            Upload Photo
+            {t('camUploadBtn')}
           </button>
           <input
             ref={fileInputRef}
@@ -338,11 +364,11 @@ export function FaceEnrollCamera({
             >
               <img
                 src={item.previewUrl}
-                alt={item.pose_label}
+                alt={t(POSE_CHIP_KEYS[item.pose_label])}
                 className="aspect-square w-full object-cover"
               />
               <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-[#14213D]">
-                <span className="uppercase">{item.pose_label}</span>
+                <span>{t(POSE_CHIP_KEYS[item.pose_label])}</span>
                 <CheckCircle2 className="h-3.5 w-3.5 text-[#065F46]" />
               </div>
             </div>
