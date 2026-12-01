@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 export default async function AdminPage() {
   const { supabase, profile } = await requirePortalUser(['admin']);
 
-  const [enr, stu, disp, sess, notif, logs, profs, courses, rooms] = await Promise.all([
+  const [enr, stu, disp, sess, notif, logs, profs, courses, rooms, facs] = await Promise.all([
     supabase
       .from('face_enrollments')
       .select('*, students(*), face_samples(*)')
@@ -26,6 +26,7 @@ export default async function AdminPage() {
     supabase.from('profiles').select('*').order('created_at', { ascending: false }),
     supabase.from('courses').select('*').order('course_code'),
     supabase.from('classrooms').select('*').order('room_number'),
+    supabase.from('faculties').select('*').order('code'),
   ]);
 
   return (
@@ -42,6 +43,7 @@ export default async function AdminPage() {
       initialProfiles={profs.data ?? []}
       courses={courses.data ?? []}
       classrooms={rooms.data ?? []}
+      faculties={facs.data ?? []}
     />
   );
 }

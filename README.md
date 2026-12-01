@@ -39,10 +39,10 @@
 | :--- | :--- | :--- |
 | **Live Production Web App (PWA)** | Full-viewport Next.js 16 Edge Vision platform hosted on Vercel (`iad1` edge + CDN) | [`https://buc-ai-attendance.vercel.app`](https://buc-ai-attendance.vercel.app) |
 | **Role-First Login & Capabilities Explorer** | Mandatory 4-role selector, live permissions guide, 100% EN / AR RTL switcher, **Midnight Dark Mode** & quick testing box | [`/login`](https://buc-ai-attendance.vercel.app/login) |
-| **Student Portal & 5-Pose Enroll** | 16-Faculty / 25-Major BUC Catalog, 60-seat slot cards (`Seat #`), `1–5y` pass validity, 100-pt ledger & Law `151/2020` wipe | [`/student`](https://buc-ai-attendance.vercel.app/student) · [`/student/enroll`](https://buc-ai-attendance.vercel.app/student/enroll) |
+| **Student Portal & 5-Pose Enroll** | **17-Faculty / 36-Major / 139-Course Multi-Term Catalog** (`Fall/Spring/Summer`), **DB-Locked Faculty** + Transfer Request, 60-seat slot cards (`Seat #`), `1–7y` validity | [`/student`](https://buc-ai-attendance.vercel.app/student) · [`/student/enroll`](https://buc-ai-attendance.vercel.app/student/enroll) |
 | **Lecturer Live Console** | Realtime CDC attendance roster, uncertain match review, audited overrides & CSV export | [`/teacher`](https://buc-ai-attendance.vercel.app/teacher) |
-| **Gate & Door Edge Scanner** | **Always-On Front-Camera Auto-Detect**, 1-tap Gate/Room pills, mirror-aware pose HUD & auto-capture, popup `@buc.edu.eg` account & AES-GCM vault | [`/operator`](https://buc-ai-attendance.vercel.app/operator) |
-| **Campus Admin Governance** | Signed private photo approvals with configurable **`1–5` year pass validity** & renewal, gate suspensions, dispute resolution & RBAC | [`/admin`](https://buc-ai-attendance.vercel.app/admin) |
+| **Gate & Door Edge Scanner** | **Always-On Auto-Detect + Live Face `✓` / `✗` Stamps & Gate Chime**, simplified BUC Faculty + Standing (`1–7Y`) gate form, Transfer Queue, popup `@buc.edu.eg` account & AES-GCM vault | [`/operator`](https://buc-ai-attendance.vercel.app/operator) |
+| **Campus Admin Governance** | Signed private photo approvals with configurable **`1–7` year pass validity** (`4Y–7Y` tracks), faculty transfers, gate suspensions, dispute resolution & RBAC | [`/admin`](https://buc-ai-attendance.vercel.app/admin) |
 | **Runtime Login Config API** | Dynamic GoTrue provider discovery + server-gated sandbox testing endpoint | [`/api/login-config`](https://buc-ai-attendance.vercel.app/api/login-config) |
 | **Offline PWA Manifest & Service Worker** | Installable mobile web app manifest + `CacheFirst` Edge AI ONNX cache worker | [`/manifest.webmanifest`](https://buc-ai-attendance.vercel.app/manifest.webmanifest) · [`/sw.js`](https://buc-ai-attendance.vercel.app/sw.js) |
 | **Full HD Narrated Video Walkthrough** | Recorded end-to-end demonstration of Part 1 enrollment, roster scoping & attendance reports | [`docs/evidence/attendance_ai_tutorial.mp4`](docs/evidence/attendance_ai_tutorial.mp4) |
@@ -50,7 +50,7 @@
 
 ---
 
-## 🎬 Live Animated Walkthrough — Part 2 (`v2.7`)
+## 🎬 Live Animated Walkthrough — Part 2 (`v2.8`)
 
 <div align="center">
   <img src="docs/media/v2_live_walkthrough.gif" alt="BUC Smart Campus v2.0 Live Production Walkthrough GIF across Role Explorer, Arabic RTL, Student, Teacher, Operator and Admin Portals" width="100%" />
@@ -68,9 +68,9 @@ Manual lecture roll-calls consume 10–15 minutes per class, invite proxy attend
 | :--- | :--- | :--- |
 | **Runtime & Compute** | FastAPI + Streamlit + Python `insightface` (`buffalo_l` on CPU) | **Next.js 16 App Router PWA** running **`onnxruntime-web` WASM directly inside mobile & laptop browsers** (`0` GPU server costs) |
 | **AI Footprint** | Local Python ONNX models (`det_10g` / `w600k_r50`) | **`15.40 MB` Core (`det_500m.onnx` `2.41 MB` + `w600k_mbf.onnx` `12.99 MB`)**, optional **`yolo11n.onnx` `+10.15 MB`**, `0.998013` cosine parity |
-| **Persistence & Security** | Local SQLite WAL (`PRAGMA busy_timeout=30000`) + Argon2id JWT | **Supabase Postgres 17 + `pgvector` HNSW** (`18` RLS-protected tables, `10` migrations) + Private signed URL bucket + Realtime CDC |
+| **Persistence & Security** | Local SQLite WAL (`PRAGMA busy_timeout=30000`) + Argon2id JWT | **Supabase Postgres 17 + `pgvector` HNSW** (`18` RLS-protected tables, `12` migrations) + Private signed URL bucket + Realtime CDC |
 | **Offline Resilience** | Runs offline on single LAN workstation | **`CacheFirst` Service Worker + Encrypted `AES-GCM-256` IndexedDB Vault** & idempotent outbox sync at gates with zero internet |
-| **Academic Governance** | 3-pose check, course-scoped matching, Human-in-the-Loop CSV | **Always-On Auto-Detect Front Gate + Guided Auto-Capture**, Popup `@buc.edu.eg` Provisioning, **16-Faculty / 25-Major / 45-Course Catalog**, **1–5y Pass Validity**, **100-Pt Ladder** |
+| **Academic Governance** | 3-pose check, course-scoped matching, Human-in-the-Loop CSV | **Always-On Gate Auto-Detect + Live Face `✓`/`✗` Stamps & Chime**, **Locked BUC Faculty Integrity**, **17-School / 36-Major / 139-Course Multi-Term Catalog** (`4–7Y`), **1–7y Pass Validity**, **100-Pt Ladder** |
 | **Languages & Theme** | English light console | **100% Bilingual EN (`LTR`) / AR (`RTL`)** + **Warm Linen Light / Midnight Slate Dark Mode** (`Moon/Sun` toggle beside Language) |
 
 ---
@@ -139,20 +139,20 @@ Opening [`https://buc-ai-attendance.vercel.app/login`](https://buc-ai-attendance
 4. **Personal Student Self-Signup:** Selecting **Student → Create Student Account** lets personal emails register (`defaults strictly to student role` via `private.prevent_role_self_escalation`). *(For Google OAuth SSO, configure Client ID/Secret in Supabase Dashboard + add `https://buc-ai-attendance.vercel.app/auth/callback` to Redirect URLs; `/api/login-config` detects activation automatically without redeploying code).*
 5. **Turning Off Sandbox Mode Before Commercial Launch:** Delete or set `DEMO_SANDBOX_ENABLED=false` in Vercel environment variables (`zero secrets live in Git source code`).
 
-### 🎓 End-to-End Student Gate-to-Lecture Lifecycle (`v2.7`)
+### 🎓 End-to-End Student Gate-to-Lecture Lifecycle (`v2.8`)
 
-1. **Always-On Front-Camera Auto-Detect (`/operator`):** Opens directly onto **`BUC Main Gate Scanner`** (`facingMode: 'user'`) with **Live Auto-Detect ON by default** and 1-tap location pills (`Main Gate` vs `Room 1 · BUS-101` / `Room 2 · BUS-204`). Includes **Mirror Preview** + **Normalize Un-Flipped Capture** so mobile selfie gates feed true un-mirrored frames into ArcFace, without spamming errors on empty frames.
-2. **Guided 3-Pose Capture, Unknown-Face Pop-Up & Course-Optional Gate Onboarding:** When an unregistered visitor steps up (`UNRECOGNIZED_FACE`), live auto-detect pauses cleanly with a welcoming registration prompt. The **3-pose Front Camera HUD** displays pulsing directional arrows (`●` / `←` / `→`), mirror-aware yaw matching, a green readiness ring, and **Auto-Capture When Aligned**. Courses default to unselected (`[]`) inside a collapsed optional drawer; submitting opens a centered **Registration Success Pop-Up Modal** with copyable `@buc.edu.eg` login credentials, **"Ready! Test Gate Recognition Now"**, and **"Go to Student Account Login"**.
-3. **Midnight Slate Dark Mode (`ThemeProvider`):** Every screen includes a compact **`Moon / Sun`** toggle directly beside the Language button (`العربية` / `EN`), switching smoothly between Warm Linen Light and Midnight Slate Dark with role-tinted accents (`zero` blinding white surfaces).
-4. **Admin `1–5` Year Validity Governance (`/admin`):** Administration inspects private 60s signed photos, approves with a **1–5 Year Pass Validity** (`valid_until`), or renews/revokes anytime. Expired passes trigger `MEMBERSHIP_EXPIRED` across both PostgreSQL RPCs and the encrypted offline IndexedDB evaluator.
-5. **16-Faculty BUC Catalog & Smart `60`-Seat Scheduling (`/student`):** Students log in with their `@buc.edu.eg` credentials, browse **16 Faculties → 25 Majors → Academic Year (`1–5`) → 45 Courses** (`7–8` BIS courses per level), compare section cards (`10:00 AM` vs `2:00 PM` with doctor & schedule), see **`FULL (60/60)`** warnings (e.g., `BUS202 Section A` routing seamlessly into `Section B · 2:00 PM`), and receive an assigned **`Seat #`**.
-6. **Lecturer Live Audit (`/teacher`):** Monitors real-time attendance events, reviews `0.50–0.60` uncertain flags, overrides attendance with audit trail, and exports CSV reports.
+1. **Always-On Gate Vision with Live Face Stamps & Audio Chime (`/operator`):** Opens directly onto **`BUC Main Gate Scanner`** (`facingMode: 'user'`) with **Live Auto-Detect ON** and 1-tap location pills (`Main Gate` vs `Room 1 · BUS-101` / `Room 2 · BUS-204`). When a student steps in front of the lens, a brief face-tracking halo stabilizes (~1s), then stamps a crisp **green `✓` checkmark (`+ chime`)** or **`1.25s` red `✗` overlay (`+ soft alert`)** directly over the detected face while keeping continuous live watch active.
+2. **Simplified Gate Onboarding (`Faculty + Standing` Only) & Popup Credentials:** When registering a new student at the Gate, the operator selects ONLY **Official BUC Faculty** (all `17` schools with verified `4Y–7Y` bylaws) and **Academic Standing** (dynamically bounded from `New Student / Prep Year` up to `Year 7 Clinical Internship` for Medicine, `6Y` for Dentistry/Pharmacy/PT, `5Y` for Engineering/Applied Arts/Nursing/Vet, `4Y` for Business/Health Sciences/Law). Guided 3-pose front camera capture (`●` / `←` / `→` arrows + auto-capture) provisions a ready `@buc.edu.eg` Student Account in a centered Pop-Up Modal.
+3. **Database-Enforced Faculty Lock & Multi-Term Student Scheduling (`/student`):** Inside `/student`, the student's Gate-chosen Faculty is **strictly locked at Postgres trigger + RPC level** (`FACULTY_MISMATCH` blocks cross-faculty course enrollment; zero cross-faculty bleed). Students choose their **Major** within that school (`student_set_major`), browse authentic **Academic Years (`1..N`)**, filter by **Term (`All Terms`, `Fall-2026`, `Spring-2027`, `Summer-2027`)**, pick from **`139` faculty-scoped courses & `278` 60-seat lectures**, and submit a **Faculty Transfer Request** to Admin/Operations whenever an official transfer is needed.
+4. **Midnight Slate Dark Mode (`ThemeProvider`):** Every screen includes a compact **`Moon / Sun`** toggle beside the Language button (`العربية` / `EN`), switching cleanly between Warm Linen Light and Midnight Slate Dark with distinct role-tinted accents (`zero` blinding white glare).
+5. **Admin `1–7` Year Validity Governance (`/admin`):** Administration inspects 60s signed photos, approves with **`1–7` Year Pass Validity** (`valid_until` matching 4Y–7Y schools), resolves Faculty Transfer requests (`staff_transfer_student_faculty`), manages gate suspensions, and audits disputes.
+6. **Lecturer Live Audit (`/teacher`):** Monitors real-time CDC attendance events, reviews `0.50–0.60` uncertain flags, overrides attendance with audit trail, and exports CSV reports.
 
 ---
 
 ## 📸 Live Visual Gallery
 
-### Part 2 (`v2.7`) Live Production Captures — [`buc-ai-attendance.vercel.app`](https://buc-ai-attendance.vercel.app)
+### Part 2 (`v2.8`) Live Production Captures — [`buc-ai-attendance.vercel.app`](https://buc-ai-attendance.vercel.app)
 
 | View | Live Verification Screenshot |
 | :--- | :--- |
@@ -208,7 +208,7 @@ erDiagram
 | Domain / Threat | Common Real-World Failure | Our Implemented Defense |
 | :--- | :--- | :--- |
 | **Role Escalation** | Client mutating `profiles.role` to `'admin'` via API | `private.prevent_role_self_escalation()` BEFORE UPDATE trigger rejects non-admin role writes; `ensure_user_profile` enforces `'student'` default. |
-| **Student Record Tampering** | Student manually raising `attendance_points` or clearing `suspended` / `valid_until` | `private.protect_student_columns()` trigger locks `attendance_points`, `warning_level`, `enrollment_status`, `valid_from`, `membership_years`, `valid_until`, `suspension_reason`, `denial_reason`. |
+| **Student Record & Faculty Tampering** | Student manually raising `attendance_points` or switching Faculties via API | `private.protect_student_columns()` BEFORE UPDATE trigger locks `faculty_id`, `faculty`, `attendance_points`, `warning_level`, `enrollment_status`, `valid_until`, `membership_years`; `student_enroll_course_smart` blocks `FACULTY_MISMATCH`. |
 | **Credential Provisioning & Expiry** | Storing plaintext passwords in DB or honoring graduated/expired campus passes | `operator_provisional_register` hashes passwords with `pgcrypto` bcrypt into `auth.users` & returns temporary password once; `match_and_record_crossing` + IndexedDB enforce `MEMBERSHIP_EXPIRED`. |
 | **60-Seat Race Conditions** | Simultaneous course signups exceeding room `max_capacity = 60` | `pg_advisory_xact_lock` + `FOR UPDATE` inside `student_enroll_course_smart` guarantees strict serialized `seat_number` allocation. |
 | **Vision Concurrency & XSS** | Unhandled Canvas/ORT locks or formula-injection payloads in CSV downloads | `withVisionLock()` serialized mutex inside [`modelLoader.ts`](web/src/lib/vision/modelLoader.ts); formula prefix neutralizing in [`csvExport.ts`](web/src/lib/csvExport.ts). |
@@ -226,10 +226,10 @@ All test suites ran and passed cleanly against the latest live architecture:
 | Verification Layer | Command Executed | Observed Result | Workflow File |
 | :--- | :--- | :--- | :--- |
 | **TypeScript & Static Lint** | `cd web && npm run typecheck && npm run lint` | `0` type errors · `0` ESLint errors/warnings | [`ci-web.yml`](.github/workflows/ci-web.yml) |
-| **Edge AI ONNX vs Python Parity & Tracking** | `cd web && npm test` (`vitest run`) | **`8 passed (3 files)`** — SCRFD + MobileFaceNet cosine similarity **`0.998013`** (`>= 0.995` gate), mirror-aware pose math, ByteTrack, `AES-GCM-256` crypto store | [`ci-web.yml`](.github/workflows/ci-web.yml) |
+| **Edge AI ONNX vs Python Parity & Catalog Logic** | `cd web && npm test` (`vitest run`) | **`12 passed (4 files)`** — SCRFD + MobileFaceNet cosine **`0.998013`** (`>= 0.995` gate), strict faculty isolation (`0` cross-faculty bleed), dynamic `4–7Y` standing, ByteTrack, `AES-GCM-256` crypto | [`ci-web.yml`](.github/workflows/ci-web.yml) |
 | **Production Bundle Compilation** | `cd web && npm run build` | Clean Next.js 16 Turbopack build (`10` App Router routes + Proxy middleware) | [`ci-web.yml`](.github/workflows/ci-web.yml) |
 | **Live Production E2E (`Desktop + Pixel 7`)** | `E2E_BASE_URL=https://buc-ai-attendance.vercel.app npx playwright test` | **`8 passed`** — `.wasm` `application/wasm` MIME, `/models/*.onnx` bytes, `/api/login-config` `200`, 4-portal RBAC redirects, 100% EN/AR RTL isolation, `0` horizontal overflow | [`e2e.spec.ts`](web/tests/e2e.spec.ts) |
-| **Authenticated 4-Portal Live Audit (`v2.7`)** | Playwright Chromium across `/login`, `/student`, `/teacher`, `/operator`, `/admin` | **`0` console/page errors**, Midnight Dark Mode across role cards & portals, default live Gate auto-detect, guided pose HUD & auto-capture, popup creds, `16` faculties / `25` majors / `45` courses | [`login/page.tsx`](web/src/app/login/page.tsx) |
+| **Authenticated 4-Portal Live Audit (`v2.8`)** | Playwright Chromium across `/login`, `/student`, `/teacher`, `/operator`, `/admin` | **`0` console/page errors**, Midnight Dark Mode, live Gate auto-detect + face stamp HUD, `17` Faculties (`4–7Y`) in Gate form, locked Student Faculty + Multi-Term filter, `1–7Y` Admin validity | [`login/page.tsx`](web/src/app/login/page.tsx) |
 | **Python FastAPI + Streamlit + Edge Worker** | `pytest backend/tests edge-worker/tests -q` | **`101 passed`** across auth, matcher math, quality gates, SQLite concurrency & line crossing | [`ci-python.yml`](.github/workflows/ci-python.yml) |
 
 ---
@@ -250,14 +250,16 @@ BUC AI Attendance/
 │   │   ├── app/                     # /login, /student, /student/enroll, /teacher, /operator, /admin, /api/login-config
 │   │   ├── components/              # PortalNav, FaceEnrollCamera, Student/Teacher/Operator/Admin portals
 │   │   ├── lib/
+│   │   │   ├── academic/            # BUC 17-school 4–7Y standing generator & strict faculty/term filter
+│   │   │   ├── audio/               # Lightweight Web Audio API gate verification & denial chimes
 │   │   │   ├── i18n.ts              # 100% Bilingual EN/AR dictionary, role catalog & enum translators
 │   │   │   ├── offline/             # AES-GCM-256 non-extractable Web Crypto store & offline outbox
 │   │   │   ├── supabase/            # SSR/Middleware/Browser clients with cookie preservation
 │   │   │   └── vision/              # SCRFD, MobileFaceNet, YOLO11n, Umeyama aligner, ByteTrack & quality gates
 │   │   └── types/supabase.ts        # Generated database schema TypeScript types
-│   └── tests/                       # Vitest ONNX parity + Playwright Desktop & Mobile E2E tests
+│   └── tests/                       # Vitest ONNX parity + academic isolation + Playwright E2E tests
 ├── supabase/
-│   └── migrations/                  # 10 idempotent SQL migrations (pgvector HNSW, 18 RLS tables, 16 faculties catalog, RPCs, triggers)
+│   └── migrations/                  # 12 idempotent SQL migrations (pgvector HNSW, 18 RLS tables, 17 schools, 139 multi-term courses, RPCs, triggers)
 ├── edge-worker/                     # Optional classroom corridor RTSP camera Python worker
 ├── backend/                         # Part 1: FastAPI REST backend, InsightFace buffalo_l singleton & SQLite WAL
 ├── frontend/                        # Part 1: Streamlit multi-page portal (BUC Warm Linen theme)

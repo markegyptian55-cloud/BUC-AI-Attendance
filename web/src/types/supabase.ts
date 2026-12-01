@@ -21,7 +21,7 @@ export type Database = {
           camera_device_id: string | null
           class_session_id: string | null
           created_at: string
-          evidence: Json
+          evidence: NonNullable<Json>
           id: string
           reassigned_session_id: string | null
           reviewed_at: string | null
@@ -32,13 +32,14 @@ export type Database = {
           student_message: string
           system_denial_reason: string | null
         }
+        ComputedFields: never
         Insert: {
           attempted_action?: string
           attempted_at?: string
           camera_device_id?: string | null
           class_session_id?: string | null
           created_at?: string
-          evidence?: Json
+          evidence?: NonNullable<Json>
           id?: string
           reassigned_session_id?: string | null
           reviewed_at?: string | null
@@ -55,7 +56,7 @@ export type Database = {
           camera_device_id?: string | null
           class_session_id?: string | null
           created_at?: string
-          evidence?: Json
+          evidence?: NonNullable<Json>
           id?: string
           reassigned_session_id?: string | null
           reviewed_at?: string | null
@@ -116,6 +117,7 @@ export type Database = {
           recipient_role: Database["public"]["Enums"]["user_role"]
           title: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string
@@ -159,6 +161,7 @@ export type Database = {
           student_id: string | null
           track_id: number
         }
+        ComputedFields: never
         Insert: {
           access_granted?: boolean
           camera_device_id: string
@@ -236,6 +239,7 @@ export type Database = {
           total_duration_minutes: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           calculation_version?: number
           class_session_id: string
@@ -297,16 +301,17 @@ export type Database = {
           action: string
           actor_profile_id: string | null
           created_at: string
-          details: Json
+          details: NonNullable<Json>
           entity_id: string | null
           entity_type: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_profile_id?: string | null
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           entity_id?: string | null
           entity_type: string
           id?: string
@@ -315,7 +320,7 @@ export type Database = {
           action?: string
           actor_profile_id?: string | null
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           entity_id?: string | null
           entity_type?: string
           id?: string
@@ -340,8 +345,9 @@ export type Database = {
           location_type: string
           operator_profile_id: string | null
           status: string
-          virtual_line_config: Json
+          virtual_line_config: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           classroom_id?: string | null
           created_at?: string
@@ -351,7 +357,7 @@ export type Database = {
           location_type: string
           operator_profile_id?: string | null
           status?: string
-          virtual_line_config?: Json
+          virtual_line_config?: NonNullable<Json>
         }
         Update: {
           classroom_id?: string | null
@@ -362,7 +368,7 @@ export type Database = {
           location_type?: string
           operator_profile_id?: string | null
           status?: string
-          virtual_line_config?: Json
+          virtual_line_config?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -402,6 +408,7 @@ export type Database = {
           status: Database["public"]["Enums"]["session_status_enum"]
           teacher_profile_id: string | null
         }
+        ComputedFields: never
         Insert: {
           classroom_id: string
           course_id: string
@@ -474,6 +481,7 @@ export type Database = {
           id: string
           room_number: string
         }
+        ComputedFields: never
         Insert: {
           building?: string
           capacity?: number
@@ -501,6 +509,7 @@ export type Database = {
           status: string
           student_id: string
         }
+        ComputedFields: never
         Insert: {
           academic_term?: string
           assigned_session_id?: string | null
@@ -559,6 +568,7 @@ export type Database = {
           id: string
           major_id: string | null
         }
+        ComputedFields: never
         Insert: {
           academic_term?: string
           academic_year?: number
@@ -614,6 +624,7 @@ export type Database = {
           pose_label: string
           student_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           embedding: string
@@ -660,7 +671,7 @@ export type Database = {
           consent_version: string
           created_at: string
           id: string
-          id_card_ocr_payload: Json
+          id_card_ocr_payload: NonNullable<Json>
           id_card_verified: boolean
           model_version: string
           registered_by_profile_id: string | null
@@ -671,13 +682,14 @@ export type Database = {
           status: Database["public"]["Enums"]["verification_status_enum"]
           student_id: string
         }
+        ComputedFields: never
         Insert: {
           consent_given?: boolean
           consent_timestamp?: string | null
           consent_version?: string
           created_at?: string
           id?: string
-          id_card_ocr_payload?: Json
+          id_card_ocr_payload?: NonNullable<Json>
           id_card_verified?: boolean
           model_version?: string
           registered_by_profile_id?: string | null
@@ -694,7 +706,7 @@ export type Database = {
           consent_version?: string
           created_at?: string
           id?: string
-          id_card_ocr_payload?: Json
+          id_card_ocr_payload?: NonNullable<Json>
           id_card_verified?: boolean
           model_version?: string
           registered_by_profile_id?: string | null
@@ -740,6 +752,7 @@ export type Database = {
           private_storage_path: string | null
           quality_score: number
         }
+        ComputedFields: never
         Insert: {
           blur_score?: number
           created_at?: string
@@ -774,28 +787,44 @@ export type Database = {
         Row: {
           code: string
           created_at: string
+          credit_system_ar: string
+          credit_system_en: string
           duration_years: number
+          has_prep_year: boolean
           id: string
+          internship_years: number
           name_ar: string
           name_en: string
+          study_years: number
           total_credits: number
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
+          credit_system_ar?: string
+          credit_system_en?: string
           duration_years?: number
+          has_prep_year?: boolean
           id?: string
+          internship_years?: number
           name_ar: string
           name_en: string
+          study_years?: number
           total_credits?: number
         }
         Update: {
           code?: string
           created_at?: string
+          credit_system_ar?: string
+          credit_system_en?: string
           duration_years?: number
+          has_prep_year?: boolean
           id?: string
+          internship_years?: number
           name_ar?: string
           name_en?: string
+          study_years?: number
           total_credits?: number
         }
         Relationships: []
@@ -809,6 +838,7 @@ export type Database = {
           name_ar: string
           name_en: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -845,6 +875,7 @@ export type Database = {
           role: Database["public"]["Enums"]["user_role"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -875,8 +906,10 @@ export type Database = {
           email: string | null
           enrollment_status: Database["public"]["Enums"]["enrollment_status_enum"]
           faculty: string
+          faculty_id: string | null
           full_name: string
           id: string
+          major_id: string | null
           membership_years: number | null
           profile_id: string | null
           provisional_until: string | null
@@ -888,6 +921,7 @@ export type Database = {
           valid_until: string | null
           warning_level: string
         }
+        ComputedFields: never
         Insert: {
           academic_year?: number
           attendance_points?: number
@@ -897,8 +931,10 @@ export type Database = {
           email?: string | null
           enrollment_status?: Database["public"]["Enums"]["enrollment_status_enum"]
           faculty?: string
+          faculty_id?: string | null
           full_name: string
           id?: string
+          major_id?: string | null
           membership_years?: number | null
           profile_id?: string | null
           provisional_until?: string | null
@@ -919,8 +955,10 @@ export type Database = {
           email?: string | null
           enrollment_status?: Database["public"]["Enums"]["enrollment_status_enum"]
           faculty?: string
+          faculty_id?: string | null
           full_name?: string
           id?: string
+          major_id?: string | null
           membership_years?: number | null
           profile_id?: string | null
           provisional_until?: string | null
@@ -933,6 +971,20 @@ export type Database = {
           warning_level?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "students_faculty_id_fkey"
+            columns: ["faculty_id"]
+            isOneToOne: false
+            referencedRelation: "faculties"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "students_major_id_fkey"
+            columns: ["major_id"]
+            isOneToOne: false
+            referencedRelation: "majors"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "students_profile_id_fkey"
             columns: ["profile_id"]
@@ -950,6 +1002,7 @@ export type Database = {
           id: string
           teacher_profile_id: string
         }
+        ComputedFields: never
         Insert: {
           academic_term?: string
           course_id: string
@@ -1043,6 +1096,7 @@ export type Database = {
           p_email?: string
           p_embeddings?: Json
           p_faculty?: string
+          p_faculty_id?: string
           p_full_name: string
           p_id_card_ocr_payload?: Json
           p_model_version?: string
@@ -1073,11 +1127,38 @@ export type Database = {
         }
         Returns: Json
       }
+      staff_transfer_student_faculty: {
+        Args: {
+          p_academic_year?: number
+          p_dispute_id?: string
+          p_notes?: string
+          p_student_id: string
+          p_target_faculty_id: string
+          p_target_major_id?: string
+        }
+        Returns: Json
+      }
       student_enroll_course_smart: {
         Args: {
           p_academic_term?: string
           p_course_id: string
           p_preferred_session_id?: string
+          p_student_id: string
+        }
+        Returns: Json
+      }
+      student_request_faculty_transfer: {
+        Args: {
+          p_reason: string
+          p_student_id: string
+          p_target_faculty_id: string
+        }
+        Returns: Json
+      }
+      student_set_major: {
+        Args: {
+          p_academic_year?: number
+          p_major_id: string
           p_student_id: string
         }
         Returns: Json

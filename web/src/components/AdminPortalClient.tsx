@@ -18,6 +18,7 @@ import { createClient } from '@/lib/supabase/client';
 import { PortalFooter, PortalNav } from '@/components/PortalNav';
 import { StatusBadge, toneForEnrollment, toneForWarning } from '@/components/StatusBadge';
 import { useLang } from '@/components/LanguageProvider';
+import { formatFacultyDurationTag, type FacultyCatalogEntry } from '@/lib/academic/catalog';
 import {
   getDisputeStatusLabel,
   getEnrollmentStatusLabel,
@@ -58,6 +59,7 @@ export function AdminPortalClient({
   initialProfiles,
   courses,
   classrooms,
+  faculties = [],
 }: {
   userEmail: string;
   userName: string;
@@ -71,6 +73,7 @@ export function AdminPortalClient({
   initialProfiles: ProfileRow[];
   courses: CourseRow[];
   classrooms: ClassroomRow[];
+  faculties?: FacultyCatalogEntry[];
 }) {
   const supabase = createClient();
   const { lang, t } = useLang();
@@ -86,6 +89,7 @@ export function AdminPortalClient({
   const [signedImages, setSignedImages] = useState<Record<string, string[]>>({});
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [validityYearsMap, setValidityYearsMap] = useState<Record<string, number>>({});
+  const [transferFacultyMap, setTransferFacultyMap] = useState<Record<string, string>>({});
   const [suspReasons, setSuspReasons] = useState<Record<string, string>>({});
   const [reassignMap, setReassignMap] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState('');
@@ -212,6 +216,31 @@ export function AdminPortalClient({
         lang === 'ar'
           ? `تم تجديد صلاحية كارنيه الطالب ${stu.full_name} لمدة ${years} سنوات.`
           : `Updated ${stu.full_name} campus pass validity to ${years} year(s).`
+      );
+      await refreshAll();
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : t('authErrGeneric'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleTransferStudentFaculty(stu: StudentRow, targetFacId?: string, disputeId?: string) {
+    const pickedId = targetFacId || transferFacultyMap[stu.id] || stu.faculty_id || faculties[0]?.id;
+    if (!pickedId) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc('staff_transfer_student_faculty', {
+        p_student_id: stu.id,
+        p_target_faculty_id: pickedId,
+        p_dispute_id: disputeId,
+        p_notes: `Admin Faculty Transfer (${userName})`,
+      });
+      if (error) throw error;
+      setBanner(
+        lang === 'ar'
+          ? `تم تحديث كلية الطالب ${stu.full_name} في السجل الأكاديمي.`
+          : `Transferred ${stu.full_name} to the target BUC Faculty cleanly.`
       );
       await refreshAll();
     } catch (err) {
@@ -485,13 +514,16 @@ export function AdminPortalClient({
                     <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-2.5 py-1.5 text-xs font-medium text-[#14213D]">
                       <span>{t('admValidityYearsLabel')}</span>
                       <select
-                        value={validityYearsMap[enr.id] ?? 4}
+                        value={
+                          validityYearsMap[enr.id] ??
+                          (faculties.find((f) => f.id === enr.students?.faculty_id)?.duration_years ?? 4)
+                        }
                         onChange={(e) =>
                           setValidityYearsMap((prev) => ({ ...prev, [enr.id]: Number(e.target.value) }))
                         }
                         className="bg-transparent font-bold text-[#B5570B] focus:outline-none"
                       >
-                        {[1, 2, 3, 4, 5].map((yr) => (
+                        {[1, 2, 3, 4, 5, 6, 7].map((yr) => (
                           <option key={yr} value={yr}>
                             {yr} {yr === 1 ? t('admValidityYearUnit') : t('admValidityYearsUnit')}
                           </option>
@@ -566,6 +598,11 @@ export function AdminPortalClient({
                           </StatusBadge>
                         )}
                       </div>
+                      {(stu.faculty || stu.department) && (
+                        <p className="mt-1 text-[11px] font-medium text-[#5E6878]">
+                          {stu.faculty} · {stu.department} · {t('stuYearPrefix')} {stu.academic_year}
+                        </p>
+                      )}
                       {(stu.suspension_reason || stu.denial_reason) && (
                         <p className="mt-1 font-medium text-[#991B1B]">
                           {t('admBlockReasonPrefix')} {stu.suspension_reason || stu.denial_reason}
@@ -574,6 +611,32 @@ export function AdminPortalClient({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {faculties.length > 0 && (
+                        <>
+                          <select
+                            aria-label={t('admTransferFacultyPrefix')}
+                            value={transferFacultyMap[stu.id] ?? stu.faculty_id ?? faculties[0]?.id ?? ''}
+                            onChange={(e) =>
+                              setTransferFacultyMap((p) => ({ ...p, [stu.id]: e.target.value }))
+                            }
+                            className="max-w-[200px] rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-2 py-1.5 text-xs text-[#14213D]"
+                          >
+                            {faculties.map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {lang === 'ar' ? f.name_ar : f.name_en} ({formatFacultyDurationTag(f, lang)})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleTransferStudentFaculty(stu)}
+                            className="buc-btn-secondary px-2.5 py-1.5 text-xs"
+                          >
+                            {t('admUpdateAcademicBtn')}
+                          </button>
+                        </>
+                      )}
                       <select
                         value={selectedYears}
                         onChange={(e) =>
@@ -581,7 +644,7 @@ export function AdminPortalClient({
                         }
                         className="rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-2 py-1.5 text-xs font-semibold text-[#14213D]"
                       >
-                        {[1, 2, 3, 4, 5].map((yr) => (
+                        {[1, 2, 3, 4, 5, 6, 7].map((yr) => (
                           <option key={yr} value={yr}>
                             {yr} {yr === 1 ? t('admValidityYearUnit') : t('admValidityYearsUnit')}
                           </option>
@@ -667,33 +730,55 @@ export function AdminPortalClient({
 
                   {d.status === 'open' && (
                     <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={reassignMap[d.id] || ''}
-                        onChange={(e) => setReassignMap((p) => ({ ...p, [d.id]: e.target.value }))}
-                        className="rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-2.5 py-1.5 text-xs"
-                      >
-                        <option value="">{t('admKeepSectionOpt')}</option>
-                        {sessions
-                          .filter((s) => {
-                            const originCourseId = d.class_session_id
-                              ? sessions.find((x) => x.id === d.class_session_id)?.course_id
-                              : null;
-                            return !originCourseId || s.course_id === originCourseId;
-                          })
-                          .map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {t('admMoveToPrefix')} {s.courses?.course_code} · {s.section_label} ({s.classrooms?.room_number})
-                            </option>
-                          ))}
-                      </select>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleResolveDispute(d.id, 'confirmed_student_right')}
-                        className="buc-btn-primary px-3 py-1.5 text-xs"
-                      >
-                        {t('confirmRight')}
-                      </button>
+                      {d.attempted_action === 'faculty_transfer_request' ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            const ev = (d.evidence ?? {}) as Record<string, unknown>;
+                            const targetFacId =
+                              typeof ev.target_faculty_id === 'string' ? ev.target_faculty_id : '';
+                            const targetStu = students.find((s) => s.id === d.student_id);
+                            if (targetStu && targetFacId) {
+                              void handleTransferStudentFaculty(targetStu, targetFacId, d.id);
+                            }
+                          }}
+                          className="buc-btn-primary px-3 py-1.5 text-xs"
+                        >
+                          {t('opApproveTransferBtn')}
+                        </button>
+                      ) : (
+                        <>
+                          <select
+                            value={reassignMap[d.id] || ''}
+                            onChange={(e) => setReassignMap((p) => ({ ...p, [d.id]: e.target.value }))}
+                            className="rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="">{t('admKeepSectionOpt')}</option>
+                            {sessions
+                              .filter((s) => {
+                                const originCourseId = d.class_session_id
+                                  ? sessions.find((x) => x.id === d.class_session_id)?.course_id
+                                  : null;
+                                return !originCourseId || s.course_id === originCourseId;
+                              })
+                              .map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {t('admMoveToPrefix')} {s.courses?.course_code} · {s.section_label} (
+                                  {s.classrooms?.room_number})
+                                </option>
+                              ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleResolveDispute(d.id, 'confirmed_student_right')}
+                            className="buc-btn-primary px-3 py-1.5 text-xs"
+                          >
+                            {t('confirmRight')}
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         disabled={busy}

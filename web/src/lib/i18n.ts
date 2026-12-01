@@ -540,6 +540,34 @@ const enDict = {
   opChooseLocationLabel: 'Camera Location:',
   opAutoWatchIdle: 'Auto-Detect Active — Step in front of camera...',
   opAutoDetectResume: 'Resume Auto-Detect',
+
+  // v2.8 Authentic BUC Faculty Durations, Live Face Stamps & Integrity Governance
+  opRegSelectFaculty: 'Official BUC Faculty / School *',
+  opRegSelectStanding: 'Academic Standing / Level *',
+  opRegNextStepHint: 'Major, Academic Term, and Lecture slots are chosen inside the Student Account after sign-in.',
+  opLiveScanningFace: 'Face detected — stabilizing & verifying...',
+  opFaceStampVerified: 'Entry Verified',
+  opFaceStampDenied: 'Not Recognized / Denied',
+  opUnknownQuickAction: 'Unrecognized face — click Register New Student to onboard.',
+  opTransferReqQueueTitle: 'Faculty Transfer Requests (Admin / Operations Queue)',
+  opApproveTransferBtn: 'Approve Transfer',
+  opRejectTransferBtn: 'Decline',
+  opSoundToggleOn: 'Gate Chime: ON',
+  opSoundToggleOff: 'Gate Chime: MUTED',
+  stuFacultyLockedBadge: 'Locked to Registered BUC Faculty',
+  stuFacultyLockDesc: 'Only courses within your locked faculty are permitted. Need another faculty? Submit a transfer request to Admin / Operations.',
+  stuSelectTerm: 'Academic Term / Semester',
+  stuSaveMajorBtn: 'Confirm Major',
+  stuMajorSavedBanner: 'Major & Academic Level saved cleanly inside your faculty.',
+  stuNoCoursesInFilter: 'No courses offered for this exact Level & Term in your faculty yet — try All Terms or another semester.',
+  stuSharedFacultyLevelNote: 'Displaying core faculty courses matching this level & term (strictly inside your school).',
+  stuReqTransferBtn: 'Request Faculty Transfer',
+  stuTransferModalTitle: 'Request Official BUC Faculty Transfer (Admin / Operations)',
+  stuTransferTargetLabel: 'Target BUC Faculty',
+  stuTransferReasonPh: 'Why are you requesting a transfer (e.g. wrong selection at gate or official college transfer)?',
+  stuTransferSentBanner: 'Faculty transfer request sent to Admin & Operations! Once approved, your catalog will unlock the new school.',
+  admTransferFacultyPrefix: 'Faculty & Level Governance:',
+  admUpdateAcademicBtn: 'Apply Transfer',
 } as const;
 
 export type TranslationKey = keyof typeof enDict;
@@ -889,6 +917,34 @@ const arDict: Record<TranslationKey, string> = {
   opChooseLocationLabel: 'موقع الكاميرا:',
   opAutoWatchIdle: 'الكشف التلقائي نشط — قف أمام الكاميرا للتحقق...',
   opAutoDetectResume: 'استئناف الكشف التلقائي',
+
+  // v2.8 Authentic BUC Faculty Durations, Live Face Stamps & Integrity Governance
+  opRegSelectFaculty: 'الكلية الرسمية بجامعة بدر *',
+  opRegSelectStanding: 'المستوى / الحالة الدراسية *',
+  opRegNextStepHint: 'اختيار التخصص والترم والمواد وحجز المحاضرات يتم حصريًا من داخل حساب الطالب بعد تسجيل الدخول.',
+  opLiveScanningFace: 'تم رصد وجه — جاري التحقق خلال لحظات...',
+  opFaceStampVerified: 'تم قبول الوجه ✓',
+  opFaceStampDenied: 'غير مسجل / مرفوض ✗',
+  opUnknownQuickAction: 'وجه غير مسجل — اضغط تسجيل طالب جديد لربطه بكليته.',
+  opTransferReqQueueTitle: 'طلبات تحويل الكليات (مراجعة الإدارة والأوبريشن)',
+  opApproveTransferBtn: 'اعتماد تحويل الكلية',
+  opRejectTransferBtn: 'رفض الطلب',
+  opSoundToggleOn: 'صوت البوابة: نشط',
+  opSoundToggleOff: 'صوت البوابة: صامت',
+  stuFacultyLockedBadge: 'الكلية مقفولة حسب تسجيل البوابة',
+  stuFacultyLockDesc: 'تظهر مواد كليتك المسجلة فقط لضمان المصداقية الأكاديمية. للتحويل لكلية أخرى قدّم طلبًا للإدارة أو الأوبريشن.',
+  stuSelectTerm: 'الفصل الدراسي (الترم)',
+  stuSaveMajorBtn: 'اعتماد التخصص',
+  stuMajorSavedBanner: 'تم حفظ التخصص والمستوى الدراسي داخل كليتك بنجاح.',
+  stuNoCoursesInFilter: 'لا توجد مقررات في هذا الترم أو المستوى حاليًا داخل كليتك — جرّب «كل الترمات» أو ترمًا آخر.',
+  stuSharedFacultyLevelNote: 'يتم عرض المواد المشتركة داخل كليتك فقط لهذا المستوى والترم.',
+  stuReqTransferBtn: 'طلب تحويل كلية',
+  stuTransferModalTitle: 'تقديم طلب تحويل كلية للإدارة أو الأوبريشن',
+  stuTransferTargetLabel: 'الكلية المطلوب التحويل إليها',
+  stuTransferReasonPh: 'اكتب سبب طلب تحويل الكلية (مثل تصحيح الاختيار عند البوابة أو تحويل رسمي)...',
+  stuTransferSentBanner: 'تم إرسال طلب تحويل الكلية بنجاح! بمجرد موافقة الإدارة أو الأوبريشن سيتم فتح مقررات الكلية الجديدة.',
+  admTransferFacultyPrefix: 'نقل الكلية والمستوى:',
+  admUpdateAcademicBtn: 'تطبيق التحويل',
 };
 
 export const TRANSLATIONS: Record<Lang, Record<TranslationKey, string>> = {
@@ -958,7 +1014,10 @@ export function getSystemReasonLabel(reason: string | null, lang: Lang): string 
   if (trimmed === 'wrong_section') return 'تسجيل في سيكشن غير مطابق';
   if (trimmed === 'false_late_or_recognition') return 'تباين في التعرف البصري أو وقت التأخير';
   if (trimmed === 'section_full_or_schedule_conflict') return 'اكتمال القاعة أو تعارض الجدول';
+  if (trimmed === 'faculty_transfer_request') return 'طلب تحويل كلية رسمي';
 
+  if (trimmed.startsWith('FACULTY_MISMATCH:')) return 'غير مسموح بالتسجيل في مقررات خارج كليتك المثبتة. قدّم طلب تحويل كلية أولًا.';
+  if (trimmed.startsWith('MAJOR_FACULTY_MISMATCH:')) return 'التخصص المختار لا يتبع كليتك المثبتة.';
   if (trimmed.startsWith('NO_FACE_DETECTED:')) return 'لم يتم رصد وجه واضح: وجّه الوجه نحو الكاميرا.';
   if (trimmed.startsWith('MULTIPLE_FACES_DETECTED:')) return 'تم رصد أكثر من وجه: يجب ظهور شخص واحد فقط أثناء التسجيل.';
   if (trimmed.startsWith('OFFLINE_VAULT_EMPTY:')) return 'الخزنة المحلية فارغة: قم بمزامنة البيانات المشفرة قبل العمل بدون إنترنت.';

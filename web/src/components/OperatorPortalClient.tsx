@@ -6,7 +6,9 @@ import {
   Activity,
   AlertOctagon,
   ArrowUp,
+  Building2,
   Camera,
+  Check,
   CheckCircle2,
   Copy,
   DatabaseBackup,
@@ -18,6 +20,8 @@ import {
   ShieldAlert,
   Upload,
   UserPlus,
+  Volume2,
+  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -25,6 +29,8 @@ import { createClient } from '@/lib/supabase/client';
 import { PortalFooter, PortalNav } from '@/components/PortalNav';
 import { StatusBadge, toneForEnrollment, toneForWarning } from '@/components/StatusBadge';
 import { CapturedPoseSample, FaceEnrollCamera } from '@/components/FaceEnrollCamera';
+import { formatFacultyDurationTag, getFacultyYears, type FacultyCatalogEntry } from '@/lib/academic/catalog';
+import { playGateChime } from '@/lib/audio/gateChime';
 import { ByteTracker } from '@/lib/vision/bytetrack';
 import { BBox, VISION_CONFIG } from '@/lib/vision/config';
 import { CrossingDebouncer, detectLineCrossing, VirtualLineConfig } from '@/lib/vision/lineCrossing';
@@ -47,6 +53,18 @@ import {
   TranslationKey,
 } from '@/lib/i18n';
 import type { Database } from '@/types/supabase';
+
+interface FaceOverlayStamp {
+  kind: 'scanning' | 'accepted' | 'denied';
+  cx: number;
+  cy: number;
+  label: string;
+  stampSeq: number;
+}
+
+type TransferDisputeRow = Database['public']['Tables']['access_disputes']['Row'] & {
+  students?: { full_name: string; university_student_number: string; faculty: string } | null;
+};
 
 interface ScanOutcome {
   timestamp: string;
@@ -79,21 +97,23 @@ export function OperatorPortalClient({
   userName,
   role,
   cameras,
-  courses,
   sessions,
+  faculties = [],
+  initialTransferRequests = [],
 }: {
   userId: string;
   userEmail: string;
   userName: string;
   role: Database['public']['Enums']['user_role'];
   cameras: Array<Database['public']['Tables']['camera_devices']['Row'] & { classrooms?: { room_number: string } | null }>;
-  courses: Database['public']['Tables']['courses']['Row'][];
   sessions: Array<
     Database['public']['Tables']['class_sessions']['Row'] & {
       courses?: { course_code: string; course_name: string; course_name_ar?: string | null } | null;
       classrooms?: { room_number: string } | null;
     }
   >;
+  faculties?: FacultyCatalogEntry[];
+  initialTransferRequests?: TransferDisputeRow[];
 }) {
   const supabase = createClient();
   const router = useRouter();
@@ -108,6 +128,10 @@ export function OperatorPortalClient({
   const trackerRef = useRef(new ByteTracker({ minHits: 1, maxTimeLost: 12 }));
   const debouncerRef = useRef(new CrossingDebouncer(300_000));
   const inFlightScanRef = useRef(false);
+  const faceOverlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stampSeqRef = useRef(0);
+  const faceHoldRef = useRef<{ sig: string; firstSeenAt: number } | null>(null);
+  const unknownCooldownRef = useRef(false);
 
   const [locationFilter, setLocationFilter] = useState<'gate' | 'classroom'>('gate');
   const filteredCameras = cameras.filter((c) => c.location_type === locationFilter);
@@ -118,6 +142,8 @@ export function OperatorPortalClient({
     filteredCameras.find((c) => c.id === selectedCameraId) ?? filteredCameras[0] ?? cameras[0] ?? null;
 
   const [autoScan, setAutoScan] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [faceOverlayStamp, setFaceOverlayStamp] = useState<FaceOverlayStamp | null>(null);
   const [liveWatchMsg, setLiveWatchMsg] = useState<string | null>(null);
   const [bodyTrackMode, setBodyTrackMode] = useState(false);
   const [simulateOffline, setSimulateOffline] = useState(false);
@@ -141,16 +167,21 @@ export function OperatorPortalClient({
   const [recentFeed, setRecentFeed] = useState<ScanOutcome[]>([]);
   const [cameraStatusKey, setCameraStatusKey] = useState<TranslationKey>('opCamInit');
   const [showUnknownModal, setShowUnknownModal] = useState(false);
+  const [transferRequests, setTransferRequests] = useState<TransferDisputeRow[]>(initialTransferRequests);
+  const [transferBusyId, setTransferBusyId] = useState<string | null>(null);
 
-  // Provisional ID-card registration drawer state
+  // Provisional ID-card registration drawer state (Faculty + Standing only at gate!)
+  const defaultRegFaculty = faculties.find((f) => f.code === 'BUS') ?? faculties[0] ?? null;
   const [showRegister, setShowRegister] = useState(false);
   const [showRegModal, setShowRegModal] = useState(false);
   const [regIdNum, setRegIdNum] = useState('');
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
-  const [regDept, setRegDept] = useState('Business Informatics');
+  const [regFacultyId, setRegFacultyId] = useState<string>(defaultRegFaculty?.id ?? '');
+  const selectedRegFaculty = faculties.find((f) => f.id === regFacultyId) ?? defaultRegFaculty;
+  const regYearOptions = getFacultyYears(selectedRegFaculty);
   const [regYear, setRegYear] = useState(1);
-  const [regCourses, setRegCourses] = useState<string[]>([]);
+  const boundedRegYear = Math.min(regYear, selectedRegFaculty?.duration_years ?? 7);
   const [regPoses, setRegPoses] = useState<CapturedPoseSample[]>([]);
   const [idOcrStatus, setIdOcrStatus] = useState<string | null>(null);
   const [idCardBlob, setIdCardBlob] = useState<Blob | null>(null);
@@ -226,10 +257,25 @@ export function OperatorPortalClient({
     };
   }, [handleFlushOutbox, handleSyncPack]);
 
+  const showFaceStamp = useCallback((stamp: Omit<FaceOverlayStamp, 'stampSeq'>, durationMs: number) => {
+    if (faceOverlayTimerRef.current) {
+      clearTimeout(faceOverlayTimerRef.current);
+      faceOverlayTimerRef.current = null;
+    }
+    const stampSeq = stampSeqRef.current + 1;
+    stampSeqRef.current = stampSeq;
+    setFaceOverlayStamp({ ...stamp, stampSeq });
+    faceOverlayTimerRef.current = setTimeout(() => {
+      setFaceOverlayStamp((prev) => (prev && prev.stampSeq === stampSeq ? null : prev));
+    }, durationMs);
+  }, []);
+
   function handlePickCameraLocation(cam: typeof cameras[number]) {
     setLocationFilter(cam.location_type as 'gate' | 'classroom');
     selectCameraById(cam.id);
     debouncerRef.current.reset();
+    faceHoldRef.current = null;
+    setFaceOverlayStamp(null);
     setLastOutcome(null);
     setShowUnknownModal(false);
     setLiveWatchMsg(null);
@@ -259,15 +305,52 @@ export function OperatorPortalClient({
     return { data: img.data, width, height };
   }
 
-  function triggerUnknownOnboardingIfNeeded(out: ScanOutcome) {
-    if (
-      !out.access_granted &&
-      (out.recognition_status === 'unknown' || out.denial_reason?.startsWith('UNRECOGNIZED_FACE:'))
-    ) {
-      setAutoScan(false);
-      setShowUnknownModal(true);
-    }
-  }
+  const finalizeOutcomeFeedback = useCallback(
+    (out: ScanOutcome, faceCenterNorm: { cx: number; cy: number }, fromAutoScan: boolean) => {
+      setLastOutcome(out);
+      setRecentFeed((prev) => [out, ...prev.slice(0, 14)]);
+
+      if (out.access_granted) {
+        if (soundEnabled) playGateChime('accepted');
+        showFaceStamp(
+          {
+            kind: 'accepted',
+            cx: faceCenterNorm.cx,
+            cy: faceCenterNorm.cy,
+            label: out.student ? out.student.full_name : t('opFaceStampVerified'),
+          },
+          2100
+        );
+        setShowUnknownModal(false);
+        return;
+      }
+
+      if (soundEnabled) playGateChime('denied');
+      showFaceStamp(
+        {
+          kind: 'denied',
+          cx: faceCenterNorm.cx,
+          cy: faceCenterNorm.cy,
+          label: out.student ? out.student.full_name : t('opFaceStampDenied'),
+        },
+        1250
+      );
+
+      if (out.recognition_status === 'unknown' || out.denial_reason?.startsWith('UNRECOGNIZED_FACE:')) {
+        if (!fromAutoScan || !unknownCooldownRef.current) {
+          unknownCooldownRef.current = true;
+          setShowUnknownModal(true);
+          setTimeout(() => {
+            unknownCooldownRef.current = false;
+          }, 6000);
+        }
+        if (!fromAutoScan) {
+          setAutoScan(false);
+        }
+      }
+    },
+    [showFaceStamp, soundEnabled, t]
+  );
 
   useEffect(() => {
     if (showRegister) {
@@ -321,7 +404,9 @@ export function OperatorPortalClient({
     qualityScore: number,
     eventType: 'entry' | 'exit',
     trackId = 0,
-    overrideCameraId?: string
+    overrideCameraId?: string,
+    faceCenterNorm: { cx: number; cy: number } = { cx: 0.5, cy: 0.45 },
+    fromAutoScan = false
   ) {
     const targetCamera =
       (overrideCameraId ? cameras.find((c) => c.id === overrideCameraId) : null) ?? activeCamera;
@@ -365,9 +450,7 @@ export function OperatorPortalClient({
             student: r.student,
             attendance: r.attendance,
           };
-          setLastOutcome(out);
-          setRecentFeed((prev) => [out, ...prev.slice(0, 14)]);
-          triggerUnknownOnboardingIfNeeded(out);
+          finalizeOutcomeFeedback(out, faceCenterNorm, fromAutoScan);
           return;
         }
       } catch {
@@ -377,6 +460,11 @@ export function OperatorPortalClient({
 
     const pack = offlinePack ?? (await loadOfflinePack());
     if (!pack) {
+      if (soundEnabled) playGateChime('denied');
+      showFaceStamp(
+        { kind: 'denied', cx: faceCenterNorm.cx, cy: faceCenterNorm.cy, label: t('opFaceStampDenied') },
+        1250
+      );
       setLastOutcome({
         timestamp: new Date().toLocaleTimeString(),
         event_type: eventType,
@@ -432,9 +520,7 @@ export function OperatorPortalClient({
         : null,
       attendance: evalRes.attendance_preview ? { ...evalRes.attendance_preview } : null,
     };
-    setLastOutcome(out);
-    setRecentFeed((prev) => [out, ...prev.slice(0, 14)]);
-    triggerUnknownOnboardingIfNeeded(out);
+    finalizeOutcomeFeedback(out, faceCenterNorm, fromAutoScan);
   }
 
   async function executeCrossingRecognition(
@@ -449,10 +535,13 @@ export function OperatorPortalClient({
     if (!activeCamera) return;
     const faces = await detectAndEmbedFaces(rgba, width, height, 2, filterInBox);
     if (faces.length === 0) {
+      faceHoldRef.current = null;
       if (enforceLocalDebounce) {
         setLiveWatchMsg(t('opAutoWatchIdle'));
         return;
       }
+      if (soundEnabled) playGateChime('denied');
+      showFaceStamp({ kind: 'denied', cx: 0.5, cy: 0.45, label: t('opFaceStampDenied') }, 1250);
       setLastOutcome({
         timestamp: new Date().toLocaleTimeString(),
         event_type: eventType,
@@ -468,18 +557,42 @@ export function OperatorPortalClient({
 
     setLiveWatchMsg(null);
     const best = faces[0];
+    const rawCx = (best.face.box.x1 + best.face.box.x2) / (2 * Math.max(1, width));
+    const rawCy = (best.face.box.y1 + best.face.box.y2) / (2 * Math.max(1, height));
+    const screenCx = Math.max(0.16, Math.min(0.84, mirrorPreview !== unflipCapture ? 1 - rawCx : rawCx));
+    const screenCy = Math.max(0.2, Math.min(0.76, rawCy));
+    const faceCenterNorm = { cx: screenCx, cy: screenCy };
+
     if (enforceLocalDebounce) {
-      const quickKey = `${activeCamera.id}:${Math.round(best.embedding[0] * 100)}_${Math.round(best.embedding[1] * 100)}_${Math.round(best.embedding[2] * 100)}`;
-      if (!debouncerRef.current.shouldEmit(quickKey, eventType, Date.now())) {
+      const sig = `${activeCamera.id}:${Math.round(best.embedding[0] * 10)}_${Math.round(best.embedding[1] * 10)}`;
+      const now = Date.now();
+      if (!faceHoldRef.current || faceHoldRef.current.sig !== sig) {
+        faceHoldRef.current = { sig, firstSeenAt: now };
+        showFaceStamp({ kind: 'scanning', cx: screenCx, cy: screenCy, label: t('opLiveScanningFace') }, 1600);
         return;
       }
+      if (now - faceHoldRef.current.firstSeenAt < 850) {
+        showFaceStamp({ kind: 'scanning', cx: screenCx, cy: screenCy, label: t('opLiveScanningFace') }, 1600);
+        return;
+      }
+
+      const quickKey = `${activeCamera.id}:${Math.round(best.embedding[0] * 100)}_${Math.round(best.embedding[1] * 100)}_${Math.round(best.embedding[2] * 100)}`;
+      if (!debouncerRef.current.shouldEmit(quickKey, eventType, now)) {
+        return;
+      }
+      // Re-arm after cooldown cleanly; short 4s cooldown if previously unknown so next attempt still flashes cleanly
+      faceHoldRef.current = null;
     }
+
     await submitEmbeddingCrossing(
       Array.from(best.embedding),
       best.quality.pose,
       best.quality.qualityScore,
       eventType,
-      trackId
+      trackId,
+      undefined,
+      faceCenterNorm,
+      enforceLocalDebounce
     );
   }
 
@@ -773,8 +886,10 @@ export function OperatorPortalClient({
         p_university_student_number: regIdNum.trim(),
         p_full_name: regName.trim(),
         p_email: regEmail.trim() || undefined,
-        p_department: regDept,
-        p_academic_year: regYear,
+        p_faculty_id: selectedRegFaculty?.id,
+        p_faculty: selectedRegFaculty?.name_en,
+        p_department: selectedRegFaculty?.name_en,
+        p_academic_year: boundedRegYear,
         p_model_version: VISION_CONFIG.modelVersion,
         p_id_card_ocr_payload: { source: idOcrStatus || 'manual_operator' },
         p_samples: sampleMeta,
@@ -783,7 +898,7 @@ export function OperatorPortalClient({
           vector: s.vector,
           is_representative: s.is_representative,
         })),
-        p_course_ids: regCourses,
+        p_course_ids: [],
         p_provisional_hours: 24,
       });
       if (error) throw error;
@@ -832,6 +947,46 @@ export function OperatorPortalClient({
     }
     if (lastEnrolledVec && gateCam) {
       void submitEmbeddingCrossing(lastEnrolledVec, 'center', 96, 'entry', 100, gateCam.id);
+    }
+  }
+
+  async function handleApproveFacultyTransfer(req: TransferDisputeRow) {
+    const ev = (req.evidence ?? {}) as Record<string, unknown>;
+    const targetFacultyId = typeof ev.target_faculty_id === 'string' ? ev.target_faculty_id : '';
+    if (!targetFacultyId || !req.student_id) return;
+    setTransferBusyId(req.id);
+    try {
+      const { error } = await supabase.rpc('staff_transfer_student_faculty', {
+        p_student_id: req.student_id,
+        p_target_faculty_id: targetFacultyId,
+        p_dispute_id: req.id,
+        p_notes: `Approved by Operations (${userName})`,
+      });
+      if (error) throw error;
+      setTransferRequests((prev) => prev.filter((item) => item.id !== req.id));
+      setPackCustomMsg(t('opApproveTransferBtn'));
+    } catch (err) {
+      setPackCustomMsg(err instanceof Error ? err.message : t('authErrGeneric'));
+    } finally {
+      setTransferBusyId(null);
+    }
+  }
+
+  async function handleDeclineFacultyTransfer(reqId: string) {
+    setTransferBusyId(reqId);
+    try {
+      const { error } = await supabase.rpc('review_access_dispute', {
+        p_dispute_id: reqId,
+        p_resolution: 'confirmed_system_correct',
+        p_reviewer_notes: `Declined by Operations (${userName})`,
+        p_excuse_session: false,
+      });
+      if (error) throw error;
+      setTransferRequests((prev) => prev.filter((item) => item.id !== reqId));
+    } catch (err) {
+      setPackCustomMsg(err instanceof Error ? err.message : t('authErrGeneric'));
+    } finally {
+      setTransferBusyId(null);
     }
   }
 
@@ -973,6 +1128,66 @@ export function OperatorPortalClient({
             )}
           </div>
         ) : null}
+
+        {transferRequests.length > 0 && (
+          <section
+            data-testid="op-transfer-queue"
+            className="buc-card space-y-2.5 border-[#F29B4A]/60 bg-[#FFFDF8] p-4"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-[#994606]">
+              <Building2 className="h-4 w-4 text-[#B5570B]" />
+              <span>
+                {t('opTransferReqQueueTitle')} ({transferRequests.length})
+              </span>
+            </div>
+            <div className="space-y-2">
+              {transferRequests.map((req) => {
+                const ev = (req.evidence ?? {}) as Record<string, unknown>;
+                const targetName =
+                  lang === 'ar'
+                    ? String(ev.target_faculty_name_ar || ev.target_faculty_name_en || '')
+                    : String(ev.target_faculty_name_en || '');
+                return (
+                  <div
+                    key={req.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] p-3 text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-[#14213D]">
+                        {req.students?.full_name}{' '}
+                        <span className="font-mono text-[11px] text-[#5E6878]" dir="ltr">
+                          #{req.students?.university_student_number}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#5E6878]">
+                        {req.students?.faculty || '—'} → <strong className="text-[#B5570B]">{targetName}</strong> ·{' '}
+                        {req.student_message}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={transferBusyId === req.id}
+                        onClick={() => handleApproveFacultyTransfer(req)}
+                        className="buc-btn-primary px-3 py-1.5 text-xs"
+                      >
+                        {t('opApproveTransferBtn')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={transferBusyId === req.id}
+                        onClick={() => handleDeclineFacultyTransfer(req.id)}
+                        className="buc-btn-secondary px-3 py-1.5 text-xs"
+                      >
+                        {t('opRejectTransferBtn')}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {showRegModal && provisionedCreds && (
           <div
@@ -1300,7 +1515,7 @@ export function OperatorPortalClient({
               {idOcrStatus && <span className="self-center text-xs font-medium text-[#5E6878]">{idOcrStatus}</span>}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <input
                 required
                 dir="ltr"
@@ -1324,21 +1539,43 @@ export function OperatorPortalClient({
                 placeholder={t('opRegEmailPh')}
                 className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
               />
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <input
-                  value={regDept}
-                  onChange={(e) => setRegDept(e.target.value)}
-                  placeholder={t('opRegDeptPh')}
-                  className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
-                />
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-semibold text-[#5E6878]">
+                  {t('opRegSelectFaculty')}
+                </label>
                 <select
-                  value={regYear}
-                  onChange={(e) => setRegYear(Number(e.target.value))}
-                  className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-2.5 py-2 text-sm"
+                  data-testid="op-reg-faculty-select"
+                  value={selectedRegFaculty?.id ?? ''}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setRegFacultyId(nextId);
+                    const nextFac = faculties.find((f) => f.id === nextId);
+                    if (nextFac && regYear > nextFac.duration_years) {
+                      setRegYear(1);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm font-semibold text-[#14213D]"
                 >
-                  {[1, 2, 3, 4, 5].map((y) => (
-                    <option key={y} value={y}>
-                      {t('stuYearPrefix')} {y}
+                  {faculties.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {lang === 'ar' ? f.name_ar : f.name_en} · {formatFacultyDurationTag(f, lang)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[#5E6878]">
+                  {t('opRegSelectStanding')}
+                </label>
+                <select
+                  data-testid="op-reg-year-select"
+                  value={boundedRegYear}
+                  onChange={(e) => setRegYear(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm font-semibold text-[#14213D]"
+                >
+                  {regYearOptions.map((opt) => (
+                    <option key={opt.year} value={opt.year}>
+                      {lang === 'ar' ? opt.labelAr : opt.labelEn}
                     </option>
                   ))}
                 </select>
@@ -1347,38 +1584,9 @@ export function OperatorPortalClient({
 
             <FaceEnrollCamera requiredPoses={['center', 'left', 'right']} onComplete={setRegPoses} />
 
-            <details className="rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] p-3 text-xs">
-              <summary className="cursor-pointer font-semibold text-[#14213D]">
-                {t('opOptionalCoursesSummary')}
-              </summary>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {courses.map((c) => {
-                  const checked = regCourses.includes(c.id);
-                  return (
-                    <label
-                      key={c.id}
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs ${
-                        checked
-                          ? 'border-[#B5570B] bg-[#FFF3E6] font-semibold text-[#994606]'
-                          : 'border-[#D8D1C3] bg-[#FFFDF8] text-[#3E4A5C]'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() =>
-                          setRegCourses((prev) =>
-                            prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id]
-                          )
-                        }
-                        className="accent-[#B5570B]"
-                      />
-                      <span dir="ltr">{c.course_code}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </details>
+            <p className="rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] px-3.5 py-2.5 text-xs text-[#5E6878]">
+              {t('opRegNextStepHint')}
+            </p>
 
             <button
               type="button"
@@ -1484,6 +1692,41 @@ export function OperatorPortalClient({
                   className="absolute inset-0 h-full w-full cursor-crosshair"
                 />
                 <canvas ref={frameCanvasRef} className="hidden" />
+                {faceOverlayStamp && (
+                  <div
+                    data-testid="live-face-stamp"
+                    style={{
+                      left: `${faceOverlayStamp.cx * 100}%`,
+                      top: `${faceOverlayStamp.cy * 100}%`,
+                    }}
+                    className="pointer-events-none absolute z-20 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 transition-all duration-200"
+                  >
+                    {faceOverlayStamp.kind === 'scanning' ? (
+                      <div className="flex h-16 w-16 animate-pulse items-center justify-center rounded-full border-4 border-[#F29B4A] bg-[#0B1220]/70 shadow-lg">
+                        <ScanLine className="h-7 w-7 text-[#F29B4A]" />
+                      </div>
+                    ) : faceOverlayStamp.kind === 'accepted' ? (
+                      <div className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-white bg-[#10B981]/95 shadow-2xl">
+                        <Check className="h-11 w-11 stroke-[3.5] text-white" />
+                      </div>
+                    ) : (
+                      <div className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-white bg-[#DC2626]/95 shadow-2xl">
+                        <X className="h-11 w-11 stroke-[3.5] text-white" />
+                      </div>
+                    )}
+                    <span
+                      className={`max-w-[220px] truncate rounded-full px-3 py-1 text-center text-[11px] font-bold text-white shadow-md ${
+                        faceOverlayStamp.kind === 'accepted'
+                          ? 'bg-[#065F46]/95'
+                          : faceOverlayStamp.kind === 'denied'
+                          ? 'bg-[#991B1B]/95'
+                          : 'bg-[#14213D]/90'
+                      }`}
+                    >
+                      {faceOverlayStamp.label}
+                    </span>
+                  </div>
+                )}
                 <div className="absolute right-3 bottom-3 left-3 flex items-center justify-between gap-2 rounded-lg bg-[#14213D]/85 px-3 py-1.5 text-xs text-[#FFFDF8]">
                   <span className="inline-flex items-center gap-2 truncate">
                     {autoScan && (
@@ -1525,6 +1768,16 @@ export function OperatorPortalClient({
                 >
                   <Activity className="h-4 w-4" />
                   {autoScan ? t('opAutoScanOn') : t('opAutoScanOff')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSoundEnabled((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold ${
+                    soundEnabled ? 'border-[#065F46] bg-[#ECFDF5] text-[#065F46]' : 'border-[#D8D1C3] bg-[#FFFDF8] text-[#5E6878]'
+                  }`}
+                >
+                  {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                  {soundEnabled ? t('opSoundToggleOn') : t('opSoundToggleOff')}
                 </button>
                 <button
                   type="button"

@@ -4,17 +4,28 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
+  ArrowRightLeft,
   BookOpen,
   CalendarClock,
   Camera,
   CheckCircle2,
   FileWarning,
+  Lock,
   ShieldAlert,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { PortalFooter, PortalNav } from '@/components/PortalNav';
 import { StatusBadge, toneForEnrollment, toneForWarning } from '@/components/StatusBadge';
 import { useLang } from '@/components/LanguageProvider';
+import {
+  BUC_ACADEMIC_TERMS,
+  filterStudentCatalogCourses,
+  formatFacultyDurationTag,
+  getFacultyYears,
+  getTermLabel,
+  type BucTermId,
+  type FacultyCatalogEntry,
+} from '@/lib/academic/catalog';
 import {
   getAttendanceStatusLabel,
   getDisputeStatusLabel,
@@ -25,7 +36,7 @@ import {
 import type { Database } from '@/types/supabase';
 
 type StudentRow = Database['public']['Tables']['students']['Row'];
-type FacultyRow = Database['public']['Tables']['faculties']['Row'];
+type FacultyRow = FacultyCatalogEntry & Database['public']['Tables']['faculties']['Row'];
 type MajorRow = Database['public']['Tables']['majors']['Row'];
 type CourseRow = Database['public']['Tables']['courses']['Row'];
 type SessionRow = Database['public']['Tables']['class_sessions']['Row'] & {
@@ -82,48 +93,70 @@ export function StudentPortalClient({
   const [disputes, setDisputes] = useState<DisputeRow[]>(initialDisputes);
 
   const defaultFaculty = faculties.find((f) => f.code === 'BUS') ?? faculties[0] ?? null;
-  const [selectedFacultyId, setSelectedFacultyId] = useState<string>(defaultFaculty?.id ?? '');
-  const facultyMajors = majors.filter((m) => !selectedFacultyId || m.faculty_id === selectedFacultyId);
-  const defaultMajor =
-    facultyMajors.find((m) => m.code === 'BIS') ?? facultyMajors[0] ?? majors[0] ?? null;
-  const [selectedMajorId, setSelectedMajorId] = useState<string>(defaultMajor?.id ?? '');
-  const [selectedYearFilter, setSelectedYearFilter] = useState<number>(
-    initialStudent?.academic_year ?? 2
+
+  // Strictly lock Student to their Gate-registered Faculty (no free cross-faculty switching!)
+  const lockedFacultyObj = student
+    ? faculties.find((f) => f.id === student.faculty_id) ??
+      faculties.find((f) => f.name_en.toLowerCase() === student.faculty.toLowerCase()) ??
+      defaultFaculty
+    : defaultFaculty;
+  const activeFacultyId = lockedFacultyObj?.id ?? '';
+  const facultyMajors = majors.filter((m) => !activeFacultyId || m.faculty_id === activeFacultyId);
+  const initialMajor =
+    (student?.major_id ? facultyMajors.find((m) => m.id === student.major_id) : null) ??
+    facultyMajors.find((m) => student?.department && m.name_en.toLowerCase() === student.department.toLowerCase()) ??
+    facultyMajors[0] ??
+    null;
+
+  const [selectedMajorId, setSelectedMajorId] = useState<string>(initialMajor?.id ?? '');
+  const resolvedMajorId = facultyMajors.some((m) => m.id === selectedMajorId)
+    ? selectedMajorId
+    : facultyMajors[0]?.id ?? '';
+
+  const facultyYearOptions = getFacultyYears(lockedFacultyObj);
+  const maxYearForFaculty = lockedFacultyObj?.duration_years ?? 4;
+  const [selectedYearFilter, setSelectedYearFilter] = useState<number>(() =>
+    Math.max(1, Math.min(maxYearForFaculty, initialStudent?.academic_year ?? 1))
   );
+  const boundedYearFilter = Math.max(1, Math.min(maxYearForFaculty, selectedYearFilter));
+  const [selectedTermFilter, setSelectedTermFilter] = useState<BucTermId>('ALL');
 
-  const visibleCourses = courses.filter((c) => {
-    const matchMajor = !selectedMajorId || c.major_id === selectedMajorId;
-    const matchFaculty = !selectedFacultyId || c.faculty_id === selectedFacultyId;
-    const matchYear = c.academic_year === selectedYearFilter;
-    if (matchMajor && matchYear) return true;
-    if (matchMajor && !courses.some((x) => x.major_id === selectedMajorId && x.academic_year === selectedYearFilter)) {
-      return true;
-    }
-    if (!selectedMajorId && matchFaculty) return true;
-    return false;
+  const catalogResult = filterStudentCatalogCourses({
+    courses,
+    lockedFacultyId: activeFacultyId,
+    selectedMajorId: resolvedMajorId,
+    selectedYear: boundedYearFilter,
+    selectedTerm: selectedTermFilter,
   });
-  const catalogCourses = visibleCourses.length > 0 ? visibleCourses : courses;
+  const catalogCourses = catalogResult.items;
 
-  const [selectedCourseId, setSelectedCourseId] = useState<string>(catalogCourses[0]?.id ?? courses[0]?.id ?? '');
+  const [selectedCourseId, setSelectedCourseId] = useState<string>(catalogCourses[0]?.id ?? '');
   const activeCourseId = catalogCourses.some((c) => c.id === selectedCourseId)
     ? selectedCourseId
     : catalogCourses[0]?.id ?? '';
+  const activeCourseObj = catalogCourses.find((c) => c.id === activeCourseId) ?? null;
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [enrollMsg, setEnrollMsg] = useState<{ tone: 'success' | 'warning' | 'danger'; text: string } | null>(null);
   const [disputeSessionId, setDisputeSessionId] = useState<string>('');
   const [disputeReason, setDisputeReason] = useState('');
   const [disputeSystemReason, setDisputeSystemReason] = useState('section_full_or_schedule_conflict');
+  const [showTransferForm, setShowTransferForm] = useState(false);
+  const [transferTargetFacultyId, setTransferTargetFacultyId] = useState<string>(
+    () => faculties.find((f) => f.id !== activeFacultyId)?.id ?? ''
+  );
+  const [transferReason, setTransferReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [renderNowMs] = useState(() => Date.now());
 
+  // Unlinked self-signup completion state (Faculty + Dynamic Standing chosen once, then locked)
   const [uniNumber, setUniNumber] = useState('');
   const [fullName, setFullName] = useState(userName);
-  const [department, setDepartment] = useState('Business Information Systems (BIS)');
-  const [year, setYear] = useState(3);
+  const [selfFacultyId, setSelfFacultyId] = useState<string>(defaultFaculty?.id ?? '');
+  const selfFacultyObj = faculties.find((f) => f.id === selfFacultyId) ?? defaultFaculty;
+  const selfYearOptions = getFacultyYears(selfFacultyObj);
+  const [year, setYear] = useState(1);
 
   const courseSessions = sessions.filter((s) => s.course_id === activeCourseId);
-  const selectedFacultyObj = faculties.find((f) => f.id === selectedFacultyId) ?? defaultFaculty;
-  const maxYearForFaculty = selectedFacultyObj?.duration_years ?? 4;
 
   async function handleLinkStudentProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -133,6 +166,8 @@ export function StudentPortalClient({
         data: { user },
       } = await supabase.auth.getUser();
       if (!user) return;
+      const pickedFac = selfFacultyObj;
+      const boundedYear = Math.max(1, Math.min(pickedFac?.duration_years ?? 4, year));
       const { data, error } = await supabase
         .from('students')
         .insert({
@@ -140,14 +175,78 @@ export function StudentPortalClient({
           university_student_number: uniNumber.trim(),
           full_name: fullName.trim() || userName,
           email: userEmail,
-          department,
-          academic_year: year,
+          faculty_id: pickedFac?.id ?? null,
+          faculty: pickedFac?.name_en ?? 'School of Business & Economics',
+          department: pickedFac?.name_en ?? 'General',
+          academic_year: boundedYear,
           enrollment_status: 'unregistered',
         })
         .select('*')
         .single();
       if (error) throw error;
       setStudent(data);
+    } catch (err) {
+      setEnrollMsg({ tone: 'danger', text: err instanceof Error ? err.message : t('authErrGeneric') });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmMajor() {
+    if (!student || !resolvedMajorId) return;
+    setBusy(true);
+    setEnrollMsg(null);
+    try {
+      const { data, error } = await supabase.rpc('student_set_major', {
+        p_student_id: student.id,
+        p_major_id: resolvedMajorId,
+        p_academic_year: boundedYearFilter,
+      });
+      if (error) throw error;
+      const res = (data ?? {}) as { major_id?: string; department?: string; academic_year?: number };
+      setStudent((prev) =>
+        prev
+          ? {
+              ...prev,
+              major_id: res.major_id ?? resolvedMajorId,
+              department: res.department ?? prev.department,
+              academic_year: res.academic_year ?? boundedYearFilter,
+            }
+          : prev
+      );
+      setEnrollMsg({ tone: 'success', text: t('stuMajorSavedBanner') });
+    } catch (err) {
+      setEnrollMsg({ tone: 'danger', text: err instanceof Error ? err.message : t('authErrGeneric') });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRequestFacultyTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!student || !transferTargetFacultyId || !transferReason.trim()) return;
+    setBusy(true);
+    setEnrollMsg(null);
+    try {
+      const { data, error } = await supabase.rpc('student_request_faculty_transfer', {
+        p_student_id: student.id,
+        p_target_faculty_id: transferTargetFacultyId,
+        p_reason: transferReason.trim(),
+      });
+      if (error) throw error;
+      const res = (data ?? {}) as { dispute_id?: string };
+      const { data: refreshedDisputes } = await supabase
+        .from('access_disputes')
+        .select('*')
+        .eq('student_id', student.id)
+        .order('created_at', { ascending: false });
+      if (refreshedDisputes) setDisputes(refreshedDisputes);
+      setShowTransferForm(false);
+      setTransferReason('');
+      setEnrollMsg({
+        tone: res.dispute_id ? 'success' : 'warning',
+        text: t('stuTransferSentBanner'),
+      });
     } catch (err) {
       setEnrollMsg({ tone: 'danger', text: err instanceof Error ? err.message : t('authErrGeneric') });
     } finally {
@@ -164,6 +263,7 @@ export function StudentPortalClient({
         p_student_id: student.id,
         p_course_id: activeCourseId,
         p_preferred_session_id: selectedSessionId || undefined,
+        p_academic_term: activeCourseObj?.academic_term ?? undefined,
       });
       if (error) throw error;
       const res = data as Record<string, unknown>;
@@ -259,20 +359,30 @@ export function StudentPortalClient({
                 placeholder={t('stuFullNamePh')}
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
               />
-              <input
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-                placeholder={t('stuDeptPh')}
-                className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
-              />
               <select
-                value={year}
+                value={selfFacultyId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelfFacultyId(nextId);
+                  const nextFac = faculties.find((f) => f.id === nextId);
+                  if (nextFac && year > nextFac.duration_years) setYear(1);
+                }}
+                className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm font-semibold text-[#14213D]"
+              >
+                {faculties.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {lang === 'ar' ? f.name_ar : f.name_en} · {formatFacultyDurationTag(f, lang)}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={Math.min(year, selfFacultyObj?.duration_years ?? 4)}
                 onChange={(e) => setYear(Number(e.target.value))}
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
               >
-                {[1, 2, 3, 4, 5].map((y) => (
-                  <option key={y} value={y}>
-                    {t('stuYearPrefix')} {y}
+                {selfYearOptions.map((opt) => (
+                  <option key={opt.year} value={opt.year}>
+                    {lang === 'ar' ? opt.labelAr : opt.labelEn}
                   </option>
                 ))}
               </select>
@@ -398,116 +508,230 @@ export function StudentPortalClient({
               )}
 
               {faculties.length > 0 && (
-                <div className="mt-4 grid gap-3 md:grid-cols-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#5E6878]">
-                      {t('stuSelectFaculty')}
-                    </label>
-                    <select
-                      value={selectedFacultyId}
-                      onChange={(e) => {
-                        const nextFacId = e.target.value;
-                        setSelectedFacultyId(nextFacId);
-                        const nextMajors = majors.filter((m) => m.faculty_id === nextFacId);
-                        setSelectedMajorId(nextMajors[0]?.id ?? '');
-                        setSelectedSessionId('');
-                      }}
-                      className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs font-semibold text-[#14213D]"
+                <div className="mt-4 space-y-4">
+                  {/* Locked Faculty Card + Transfer Request Trigger */}
+                  <div
+                    data-testid="stu-locked-faculty"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D8D1C3] bg-[#F7F5EF] p-3.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#14213D] px-2.5 py-0.5 text-[11px] font-bold text-[#F29B4A]">
+                          <Lock className="h-3 w-3" />
+                          {t('stuFacultyLockedBadge')}
+                        </span>
+                        <span className="text-sm font-bold text-[#14213D]">
+                          {lang === 'ar'
+                            ? lockedFacultyObj?.name_ar || student.faculty
+                            : lockedFacultyObj?.name_en || student.faculty}
+                        </span>
+                        {lockedFacultyObj && (
+                          <StatusBadge tone="amber">
+                            {formatFacultyDurationTag(lockedFacultyObj, lang)}
+                            {lockedFacultyObj.total_credits ? ` · ${lockedFacultyObj.total_credits} Cr` : ''}
+                          </StatusBadge>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#5E6878]">{t('stuFacultyLockDesc')}</p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="stu-req-transfer-btn"
+                      onClick={() => setShowTransferForm((v) => !v)}
+                      className="buc-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs"
                     >
-                      {faculties.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {lang === 'ar' ? f.name_ar : f.name_en} ({f.duration_years}Y)
-                        </option>
-                      ))}
-                    </select>
+                      <ArrowRightLeft className="h-3.5 w-3.5 text-[#B5570B]" />
+                      {t('stuReqTransferBtn')}
+                    </button>
                   </div>
 
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#5E6878]">
-                      {t('stuSelectMajor')}
-                    </label>
-                    <select
-                      value={selectedMajorId}
-                      onChange={(e) => {
-                        setSelectedMajorId(e.target.value);
-                        setSelectedSessionId('');
-                      }}
-                      className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs font-semibold text-[#14213D]"
+                  {showTransferForm && (
+                    <form
+                      data-testid="stu-transfer-form"
+                      onSubmit={handleRequestFacultyTransfer}
+                      className="grid gap-3 rounded-xl border border-[#F29B4A] bg-[#FFF8EE] p-4 sm:grid-cols-3"
                     >
-                      {facultyMajors.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {lang === 'ar' ? m.name_ar : m.name_en}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                      <div className="sm:col-span-3">
+                        <p className="text-xs font-bold text-[#994606]">{t('stuTransferModalTitle')}</p>
+                      </div>
+                      <select
+                        value={transferTargetFacultyId}
+                        onChange={(e) => setTransferTargetFacultyId(e.target.value)}
+                        className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs font-semibold text-[#14213D]"
+                      >
+                        {faculties
+                          .filter((f) => f.id !== activeFacultyId)
+                          .map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {lang === 'ar' ? f.name_ar : f.name_en} ({formatFacultyDurationTag(f, lang)})
+                            </option>
+                          ))}
+                      </select>
+                      <input
+                        required
+                        value={transferReason}
+                        onChange={(e) => setTransferReason(e.target.value)}
+                        placeholder={t('stuTransferReasonPh')}
+                        className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs"
+                      />
+                      <button type="submit" disabled={busy} className="buc-btn-primary px-4 py-2 text-xs">
+                        {t('stuSubmitBtn')}
+                      </button>
+                    </form>
+                  )}
 
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#5E6878]">
-                      {t('stuSelectYear')}
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {Array.from({ length: maxYearForFaculty }, (_, idx) => idx + 1).map((yr) => (
-                        <button
-                          key={yr}
-                          type="button"
-                          onClick={() => {
-                            setSelectedYearFilter(yr);
+                  {/* Major, Dynamic Year Standing & Multi-Term Filters */}
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#5E6878]">
+                        {t('stuSelectMajor')}
+                      </label>
+                      <div className="flex gap-1.5">
+                        <select
+                          data-testid="stu-major-select"
+                          value={resolvedMajorId}
+                          onChange={(e) => {
+                            setSelectedMajorId(e.target.value);
                             setSelectedSessionId('');
                           }}
-                          className={`rounded-xl px-3 py-2 text-xs font-semibold ${
-                            selectedYearFilter === yr
-                              ? 'bg-[#14213D] text-white'
-                              : 'border border-[#D8D1C3] bg-[#FFFDF8] text-[#3E4A5C]'
-                          }`}
+                          className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs font-semibold text-[#14213D]"
                         >
-                          {t('stuYearPrefix')} {yr}
-                        </button>
-                      ))}
+                          {facultyMajors.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {lang === 'ar' ? m.name_ar : m.name_en}
+                            </option>
+                          ))}
+                        </select>
+                        {resolvedMajorId && resolvedMajorId !== student.major_id && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={handleConfirmMajor}
+                            className="buc-btn-secondary shrink-0 px-2.5 py-2 text-[11px] font-bold"
+                          >
+                            {t('stuSaveMajorBtn')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#5E6878]">
+                        {t('stuSelectYear')}
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {facultyYearOptions.map((opt) => (
+                          <button
+                            key={opt.year}
+                            type="button"
+                            data-testid={`stu-year-btn-${opt.year}`}
+                            onClick={() => {
+                              setSelectedYearFilter(opt.year);
+                              setSelectedSessionId('');
+                            }}
+                            className={`rounded-xl px-2.5 py-2 text-[11px] font-semibold ${
+                              boundedYearFilter === opt.year
+                                ? 'bg-[#14213D] text-white'
+                                : 'border border-[#D8D1C3] bg-[#FFFDF8] text-[#3E4A5C]'
+                            }`}
+                          >
+                            {lang === 'ar' ? opt.labelAr : opt.labelEn}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#5E6878]">
+                        {t('stuSelectTerm')}
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {BUC_ACADEMIC_TERMS.map((term) => (
+                          <button
+                            key={term.id}
+                            type="button"
+                            data-testid={`stu-term-btn-${term.id}`}
+                            onClick={() => {
+                              setSelectedTermFilter(term.id);
+                              setSelectedSessionId('');
+                            }}
+                            className={`rounded-xl px-2.5 py-2 text-[11px] font-semibold ${
+                              selectedTermFilter === term.id
+                                ? 'bg-[#B5570B] text-white'
+                                : 'border border-[#D8D1C3] bg-[#FFFDF8] text-[#3E4A5C]'
+                            }`}
+                          >
+                            {lang === 'ar' ? term.labelAr : term.labelEn}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
               )}
 
-              <div className="mt-4 grid gap-3 md:grid-cols-3">
-                <select
-                  value={activeCourseId}
-                  onChange={(e) => {
-                    setSelectedCourseId(e.target.value);
-                    setSelectedSessionId('');
-                  }}
-                  className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
-                >
-                  {catalogCourses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.course_code} — {lang === 'ar' ? c.course_name_ar || c.course_name : c.course_name}
-                    </option>
-                  ))}
-                </select>
+              {catalogResult.mode === 'faculty_shared_level' && (
+                <p className="mt-3 rounded-lg border border-[#E4DFD3] bg-[#F7F5EF] px-3 py-1.5 text-[11px] font-medium text-[#5E6878]">
+                  {t('stuSharedFacultyLevelNote')}
+                </p>
+              )}
 
-                <select
-                  value={selectedSessionId}
-                  onChange={(e) => setSelectedSessionId(e.target.value)}
-                  className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
-                >
-                  <option value="">{t('stuAutoSlotOption')}</option>
-                  {courseSessions.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.section_label} · {s.classrooms?.room_number} ({s.enrolled_seat_count}/{s.max_capacity}{' '}
-                      {t('stuSeatsWord')})
-                    </option>
-                  ))}
-                </select>
+              {catalogCourses.length === 0 ? (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FDE68A] bg-[#FEF3C7] p-3.5 text-xs text-[#92400E]">
+                  <span>{t('stuNoCoursesInFilter')}</span>
+                  {selectedTermFilter !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTermFilter('ALL')}
+                      className="buc-btn-secondary px-3 py-1.5 text-xs"
+                    >
+                      {lang === 'ar' ? 'عرض كل الترمات' : 'Show All Terms'}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-4 grid gap-3 md:grid-cols-3">
+                  <select
+                    data-testid="stu-course-select"
+                    value={activeCourseId}
+                    onChange={(e) => {
+                      setSelectedCourseId(e.target.value);
+                      setSelectedSessionId('');
+                    }}
+                    className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
+                  >
+                    {catalogCourses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.course_code} — {lang === 'ar' ? c.course_name_ar || c.course_name : c.course_name} ·{' '}
+                        {getTermLabel(c.academic_term, lang)}
+                      </option>
+                    ))}
+                  </select>
 
-                <button
-                  type="button"
-                  disabled={busy || !activeCourseId}
-                  onClick={handleSmartEnroll}
-                  className="buc-btn-primary px-4 py-2.5 text-sm"
-                >
-                  {t('stuEnrollBtn')}
-                </button>
-              </div>
+                  <select
+                    value={selectedSessionId}
+                    onChange={(e) => setSelectedSessionId(e.target.value)}
+                    className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
+                  >
+                    <option value="">{t('stuAutoSlotOption')}</option>
+                    {courseSessions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.section_label} · {s.classrooms?.room_number} ({s.enrolled_seat_count}/{s.max_capacity}{' '}
+                        {t('stuSeatsWord')})
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={busy || !activeCourseId}
+                    onClick={handleSmartEnroll}
+                    className="buc-btn-primary px-4 py-2.5 text-sm"
+                  >
+                    {t('stuEnrollBtn')}
+                  </button>
+                </div>
+              )}
 
               {courseSessions.length > 0 && (
                 <div className="mt-4 space-y-2">
