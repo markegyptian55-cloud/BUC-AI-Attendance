@@ -1,0 +1,42 @@
+name: Python CI (FastAPI, Streamlit, InsightFace & Edge Worker Tests)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'edge-worker/**'
+      - 'requirements.txt'
+      - 'pyproject.toml'
+      - '.github/workflows/ci-python.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'edge-worker/**'
+      - 'requirements.txt'
+      - 'pyproject.toml'
+
+jobs:
+  verify-python:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -r edge-worker/requirements.txt
+
+      - name: Run Pytest backend & edge-worker suites
+        run: pytest backend/tests edge-worker/tests -q

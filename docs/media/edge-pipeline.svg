@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" width="1200" height="220" role="img" aria-label="Animated Edge AI Browser Pipeline Diagram">
+  <rect width="1200" height="220" rx="16" fill="#F7F5EF" stroke="#D8D1C3" stroke-width="1.5"/>
+
+  <text x="32" y="34" fill="#14213D" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="800">
+    Zero-Server Browser Edge AI Pipeline (Runs Locally on Phone &amp; Laptop via ONNX Runtime Web WASM)
+  </text>
+
+  <!-- Connecting Wires -->
+  <line x1="210" y1="115" x2="990" y2="115" stroke="#D8D1C3" stroke-width="3" stroke-dasharray="7 5"/>
+
+  <!-- Animated Data Packet -->
+  <circle cx="210" cy="115" r="6" fill="#B5570B">
+    <animate attributeName="cx" values="210;440;685;930;1065" dur="4s" repeatCount="indefinite"/>
+    <animate attributeName="fill" values="#B5570B;#B5570B;#F29B4A;#065F46;#065F46" dur="4s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- Node 1 -->
+  <g transform="translate(32, 60)">
+    <rect width="205" height="110" rx="14" fill="#FFFDF8" stroke="#14213D" stroke-width="1.5"/>
+    <rect width="205" height="28" rx="14" fill="#14213D"/>
+    <rect y="16" width="205" height="12" fill="#14213D"/>
+    <text x="16" y="19" fill="#F29B4A" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">1 · CAMERA CAPTURE</text>
+    <text x="16" y="54" fill="#14213D" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">Mobile / Webcam Frame</text>
+    <text x="16" y="76" fill="#5E6878" font-family="Segoe UI, sans-serif" font-size="12">Optional YOLO11n Line Gate</text>
+    <text x="16" y="96" fill="#065F46" font-family="Consolas, monospace" font-size="11">RAM-Only · 0 Disk Writes</text>
+  </g>
+
+  <!-- Node 2 -->
+  <g transform="translate(272, 60)">
+    <rect width="215" height="110" rx="14" fill="#FFFDF8" stroke="#B5570B" stroke-width="1.5"/>
+    <rect width="215" height="28" rx="14" fill="#B5570B"/>
+    <rect y="16" width="215" height="12" fill="#B5570B"/>
+    <text x="16" y="19" fill="#FFFDF8" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">2 · FACE &amp; POSE GATE</text>
+    <text x="16" y="54" fill="#14213D" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">SCRFD det_500m.onnx</text>
+    <text x="16" y="76" fill="#5E6878" font-family="Segoe UI, sans-serif" font-size="12">5 Landmarks + Blur/Luma Check</text>
+    <text x="16" y="96" fill="#994606" font-family="Consolas, monospace" font-size="11">2.41 MB Cached Offline</text>
+  </g>
+
+  <!-- Node 3 -->
+  <g transform="translate(522, 60)">
+    <rect width="215" height="110" rx="14" fill="#FFFDF8" stroke="#B5570B" stroke-width="1.5"/>
+    <rect width="215" height="28" rx="14" fill="#14213D"/>
+    <rect y="16" width="215" height="12" fill="#14213D"/>
+    <text x="16" y="19" fill="#F29B4A" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">3 · ALIGN &amp; EMBED</text>
+    <text x="16" y="54" fill="#14213D" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">Umeyama + MobileFaceNet</text>
+    <text x="16" y="76" fill="#5E6878" font-family="Segoe UI, sans-serif" font-size="12">512-d L2 Unit Identity Vector</text>
+    <text x="16" y="96" fill="#065F46" font-family="Consolas, monospace" font-size="11">12.99 MB · 0.9980 Parity</text>
+  </g>
+
+  <!-- Node 4 -->
+  <g transform="translate(772, 60)">
+    <rect width="195" height="110" rx="14" fill="#FFFDF8" stroke="#065F46" stroke-width="1.5"/>
+    <rect width="195" height="28" rx="14" fill="#065F46"/>
+    <rect y="16" width="195" height="12" fill="#065F46"/>
+    <text x="16" y="19" fill="#FFFDF8" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">4 · HYBRID MATCHER</text>
+    <text x="16" y="54" fill="#14213D" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">pgvector OR AES Vault</text>
+    <text x="16" y="76" fill="#5E6878" font-family="Segoe UI, sans-serif" font-size="12">60-Seat Slot &amp; Block Rules</text>
+    <text x="16" y="96" fill="#065F46" font-family="Consolas, monospace" font-size="11">Online &amp; Offline Ready</text>
+  </g>
+
+  <!-- Node 5 -->
+  <g transform="translate(1002, 60)">
+    <rect width="166" height="110" rx="14" fill="#ECFDF5" stroke="#065F46" stroke-width="2"/>
+    <text x="83" y="45" text-anchor="middle" fill="#065F46" font-family="Segoe UI, sans-serif" font-size="12" font-weight="800">5 · VERIFIED LOG</text>
+    <text x="83" y="72" text-anchor="middle" fill="#14213D" font-family="Segoe UI, sans-serif" font-size="15" font-weight="800">Granted / Denied</text>
+    <text x="83" y="95" text-anchor="middle" fill="#065F46" font-family="Segoe UI, sans-serif" font-size="11">Realtime CDC + Ladder</text>
+  </g>
+
+  <text x="32" y="198" fill="#5E6878" font-family="Segoe UI, sans-serif" font-size="12">
+    Privacy Guarantee: Raw face photos are never written during gate scans — only normalized embeddings cross the wire or encrypted IndexedDB vault.
+  </text>
+</svg>

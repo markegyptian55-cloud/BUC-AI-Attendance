@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="BUC AI Attendance Smart Campus v2.0 Animated Hero Banner">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0E172A"/>
+      <stop offset="55%" stop-color="#14213D"/>
+      <stop offset="100%" stop-color="#1E2F54"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B5570B"/>
+      <stop offset="50%" stop-color="#F29B4A"/>
+      <stop offset="100%" stop-color="#B5570B"/>
+    </linearGradient>
+    <linearGradient id="scanBeam" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F29B4A" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#F29B4A" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="gridPattern" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#F7F5EF" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Main Surface -->
+  <rect width="1200" height="320" rx="20" fill="url(#bgGrad)"/>
+  <rect width="1200" height="320" rx="20" fill="url(#gridPattern)"/>
+  <rect x="1.5" y="1.5" width="1197" height="317" rx="19" fill="none" stroke="#F29B4A" stroke-opacity="0.35" stroke-width="2"/>
+
+  <!-- Ambient Top Accent Bar with gentle shimmer -->
+  <rect x="44" y="28" width="140" height="4" rx="2" fill="url(#amberGrad)">
+    <animate attributeName="width" values="120;240;120" dur="5s" repeatCount="indefinite"/>
+  </rect>
+
+  <!-- Live Status Pill -->
+  <g transform="translate(44, 48)">
+    <rect width="295" height="30" rx="15" fill="#065F46" fill-opacity="0.35" stroke="#10B981" stroke-opacity="0.6" stroke-width="1"/>
+    <circle cx="18" cy="15" r="5" fill="#10B981">
+      <animate attributeName="r" values="4;6.5;4" dur="1.8s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="1;0.45;1" dur="1.8s" repeatCount="indefinite"/>
+    </circle>
+    <text x="32" y="19" fill="#ECFDF5" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.4">
+      LIVE ON VERCEL · SUPABASE PGVECTOR
+    </text>
+  </g>
+
+  <!-- Headline & Tagline -->
+  <text x="44" y="128" fill="#FFFDF8" font-family="Segoe UI, Arial, sans-serif" font-size="40" font-weight="800" letter-spacing="-0.5">
+    BUC Smart Campus &amp; AI Attendance
+  </text>
+  <text x="44" y="164" fill="#F29B4A" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="600">
+    In-Browser Edge Vision PWA · Offline Gate Scanner · 60-Seat Fairness Architecture
+  </text>
+  <text x="44" y="196" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="14">
+    Badr University in Cairo (BUC) — Bilingual EN / AR Platform combining FastAPI + InsightFace Workstation (Part 1) &amp; Zero-GPU Cloud Edge Platform (Part 2).
+  </text>
+
+  <!-- Metric Badges Row -->
+  <g transform="translate(44, 228)" font-family="Consolas, Segoe UI, monospace">
+    <rect x="0" y="0" width="192" height="58" rx="12" fill="#FFFDF8" fill-opacity="0.06" stroke="#E4DFD3" stroke-opacity="0.22"/>
+    <text x="16" y="23" fill="#F29B4A" font-size="11" font-weight="700">CORE EDGE AI PAYLOAD</text>
+    <text x="16" y="45" fill="#FFFDF8" font-size="19" font-weight="700">15.40 MB ONNX</text>
+
+    <rect x="206" y="0" width="198" height="58" rx="12" fill="#FFFDF8" fill-opacity="0.06" stroke="#E4DFD3" stroke-opacity="0.22"/>
+    <text x="222" y="23" fill="#10B981" font-size="11" font-weight="700">JS vs PYTHON PARITY</text>
+    <text x="222" y="45" fill="#FFFDF8" font-size="19" font-weight="700">0.9980 Cosine</text>
+
+    <rect x="418" y="0" width="196" height="58" rx="12" fill="#FFFDF8" fill-opacity="0.06" stroke="#E4DFD3" stroke-opacity="0.22"/>
+    <text x="434" y="23" fill="#F29B4A" font-size="11" font-weight="700">AUTOMATED SUITE</text>
+    <text x="434" y="45" fill="#FFFDF8" font-size="19" font-weight="700">116 Verified Checks</text>
+
+    <rect x="628" y="0" width="196" height="58" rx="12" fill="#FFFDF8" fill-opacity="0.06" stroke="#E4DFD3" stroke-opacity="0.22"/>
+    <text x="644" y="23" fill="#10B981" font-size="11" font-weight="700">OFFLINE CRYPTO VAULT</text>
+    <text x="644" y="45" fill="#FFFDF8" font-size="19" font-weight="700">AES-GCM-256</text>
+  </g>
+
+  <!-- Animated Face Recognition Reticle (Right Side Visual) -->
+  <g transform="translate(940, 48)">
+    <rect width="212" height="224" rx="18" fill="#0B1222" stroke="#334155" stroke-width="1.5"/>
+    <!-- Corner Reticles -->
+    <path d="M 32 62 L 32 38 L 56 38" fill="none" stroke="#F29B4A" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 180 62 L 180 38 L 156 38" fill="none" stroke="#F29B4A" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 32 152 L 32 176 L 56 176" fill="none" stroke="#10B981" stroke-width="3" stroke-linecap="round"/>
+    <path d="M 180 152 L 180 176 L 156 176" fill="none" stroke="#10B981" stroke-width="3" stroke-linecap="round"/>
+
+    <!-- Minimal Stylized Silhouette + 5 SCRFD Landmarks -->
+    <ellipse cx="106" cy="96" rx="34" ry="44" fill="#1E293B" stroke="#64748B" stroke-width="1.5"/>
+    <path d="M 56 178 C 60 150, 152 150, 156 178" fill="#1E293B" stroke="#64748B" stroke-width="1.5"/>
+    <circle cx="92" cy="88" r="3" fill="#10B981"/>
+    <circle cx="120" cy="88" r="3" fill="#10B981"/>
+    <circle cx="106" cy="101" r="3" fill="#F29B4A"/>
+    <circle cx="95" cy="117" r="2.5" fill="#10B981"/>
+    <circle cx="117" cy="117" r="2.5" fill="#10B981"/>
+
+    <!-- Animated Laser Scan Sweep -->
+    <rect x="26" y="40" width="160" height="28" rx="6" fill="url(#scanBeam)">
+      <animate attributeName="y" values="38;144;38" dur="3.4s" repeatCount="indefinite"/>
+    </rect>
+    <line x1="28" y1="54" x2="184" y2="54" stroke="#F29B4A" stroke-width="1.8" stroke-opacity="0.9">
+      <animate attributeName="y1" values="48;156;48" dur="3.4s" repeatCount="indefinite"/>
+      <animate attributeName="y2" values="48;156;48" dur="3.4s" repeatCount="indefinite"/>
+    </line>
+
+    <rect x="30" y="188" width="152" height="22" rx="6" fill="#065F46" fill-opacity="0.45" stroke="#10B981" stroke-opacity="0.5"/>
+    <text x="106" y="203" text-anchor="middle" fill="#ECFDF5" font-family="Consolas, monospace" font-size="11" font-weight="700">
+      MATCH 512-D · GRANTED
+    </text>
+  </g>
+</svg>
