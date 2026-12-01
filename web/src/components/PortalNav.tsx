@@ -7,6 +7,7 @@ import { Camera, GraduationCap, Languages, LogOut, Shield, ShieldCheck, Users } 
 import { createClient } from '@/lib/supabase/client';
 import { clearOperatorVault } from '@/lib/offline/cryptoStore';
 import { useLang } from '@/components/LanguageProvider';
+import { ThemeToggleButton } from '@/components/ThemeProvider';
 import { OfflineModelBanner } from '@/components/OfflineModelBanner';
 import { getRoleLabel } from '@/lib/i18n';
 import type { Database } from '@/types/supabase';
@@ -93,6 +94,7 @@ export function PortalNav({
           </div>
 
           <div className="flex items-center gap-2 lg:hidden">
+            <ThemeToggleButton />
             <button
               type="button"
               onClick={toggleLang}
@@ -146,6 +148,7 @@ export function PortalNav({
               {userEmail}
             </p>
           </div>
+          <ThemeToggleButton />
           <button
             type="button"
             onClick={toggleLang}

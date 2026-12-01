@@ -1,13 +1,16 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Activity,
   AlertOctagon,
+  ArrowUp,
   Camera,
   CheckCircle2,
   Copy,
   DatabaseBackup,
+  ExternalLink,
   KeyRound,
   Mic,
   RefreshCw,
@@ -16,6 +19,7 @@ import {
   Upload,
   UserPlus,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { PortalFooter, PortalNav } from '@/components/PortalNav';
@@ -34,6 +38,7 @@ import {
   queueOfflineCrossing,
   syncOfflinePack,
 } from '@/lib/offline/gateOfflineDb';
+import { clearOperatorVault } from '@/lib/offline/cryptoStore';
 import { useLang } from '@/components/LanguageProvider';
 import {
   getAttendanceStatusLabel,
@@ -91,9 +96,11 @@ export function OperatorPortalClient({
   >;
 }) {
   const supabase = createClient();
+  const router = useRouter();
   const { lang, t } = useLang();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const outcomeRef = useRef<HTMLElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const frameCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const frameInputRef = useRef<HTMLInputElement | null>(null);
@@ -104,9 +111,11 @@ export function OperatorPortalClient({
 
   const [locationFilter, setLocationFilter] = useState<'gate' | 'classroom'>('gate');
   const filteredCameras = cameras.filter((c) => c.location_type === locationFilter);
-  const [selectedCameraId, setSelectedCameraId] = useState<string>(cameras[0]?.id ?? '');
+  const [selectedCameraId, setSelectedCameraId] = useState<string>(
+    () => cameras.find((c) => c.location_type === 'gate')?.id ?? cameras[0]?.id ?? ''
+  );
   const activeCamera =
-    cameras.find((c) => c.id === selectedCameraId) ?? filteredCameras[0] ?? cameras[0] ?? null;
+    filteredCameras.find((c) => c.id === selectedCameraId) ?? filteredCameras[0] ?? cameras[0] ?? null;
 
   const [autoScan, setAutoScan] = useState(false);
   const [bodyTrackMode, setBodyTrackMode] = useState(false);
@@ -134,12 +143,13 @@ export function OperatorPortalClient({
 
   // Provisional ID-card registration drawer state
   const [showRegister, setShowRegister] = useState(false);
+  const [showRegModal, setShowRegModal] = useState(false);
   const [regIdNum, setRegIdNum] = useState('');
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regDept, setRegDept] = useState('Business Informatics');
   const [regYear, setRegYear] = useState(1);
-  const [regCourses, setRegCourses] = useState<string[]>(courses.slice(0, 1).map((c) => c.id));
+  const [regCourses, setRegCourses] = useState<string[]>([]);
   const [regPoses, setRegPoses] = useState<CapturedPoseSample[]>([]);
   const [idOcrStatus, setIdOcrStatus] = useState<string | null>(null);
   const [idCardBlob, setIdCardBlob] = useState<Blob | null>(null);
@@ -305,9 +315,12 @@ export function OperatorPortalClient({
     poseHint: string,
     qualityScore: number,
     eventType: 'entry' | 'exit',
-    trackId = 0
+    trackId = 0,
+    overrideCameraId?: string
   ) {
-    if (!activeCamera) return;
+    const targetCamera =
+      (overrideCameraId ? cameras.find((c) => c.id === overrideCameraId) : null) ?? activeCamera;
+    if (!targetCamera) return;
     const isOffline = simulateOffline || !navigator.onLine;
     const nowIso = new Date().toISOString();
     const idempotencyKey = crypto.randomUUID();
@@ -315,7 +328,7 @@ export function OperatorPortalClient({
     if (!isOffline) {
       try {
         const { data, error } = await supabase.rpc('match_and_record_crossing', {
-          p_camera_device_id: activeCamera.id,
+          p_camera_device_id: targetCamera.id,
           p_query_embedding: JSON.stringify(embeddingVec),
           p_model_version: VISION_CONFIG.modelVersion,
           p_event_type: eventType,
@@ -373,7 +386,7 @@ export function OperatorPortalClient({
     }
 
     const evalRes = evaluateOfflineCrossing(pack, {
-      cameraId: activeCamera.id,
+      cameraId: targetCamera.id,
       queryEmbedding: embeddingVec,
       poseHint,
       eventType,
@@ -381,7 +394,7 @@ export function OperatorPortalClient({
 
     await queueOfflineCrossing({
       idempotency_key: idempotencyKey,
-      camera_device_id: activeCamera.id,
+      camera_device_id: targetCamera.id,
       matched_student_id: evalRes.student?.id ?? null,
       offline_similarity: evalRes.similarity,
       query_embedding: !evalRes.student ? embeddingVec : undefined,
@@ -544,6 +557,9 @@ export function OperatorPortalClient({
       const img = drawScannerVideoFrame(videoRef.current, canvas, unflipCapture);
       if (!img) return;
       await executeCrossingRecognition(img.data, img.width, img.height, eventType, 1);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } finally {
       setScanBusy(false);
     }
@@ -564,6 +580,9 @@ export function OperatorPortalClient({
       bmp.close();
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       await executeCrossingRecognition(img.data, canvas.width, canvas.height, 'entry', 99);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } finally {
       setScanBusy(false);
       e.target.value = '';
@@ -780,11 +799,40 @@ export function OperatorPortalClient({
           ? `تم منح دخول مؤقت 24 ساعة حتى ${new Date(res.provisional_until || Date.now()).toLocaleString()} وإشعار الإدارة لتأكيد الغد.`
           : `Provisional 24h entry granted until ${new Date(res.provisional_until || Date.now()).toLocaleString()}! Admin notified for tomorrow's final confirmation.`
       );
+      setShowRegModal(true);
     } catch (err) {
       setRegError(err instanceof Error ? err.message : t('authErrGeneric'));
     } finally {
       setScanBusy(false);
     }
+  }
+
+  function handleTestGateEntryNow() {
+    const gateCam = cameras.find((c) => c.location_type === 'gate') ?? cameras[0] ?? null;
+    setLocationFilter('gate');
+    if (gateCam) setSelectedCameraId(gateCam.id);
+    setShowRegModal(false);
+    setShowRegister(false);
+    setShowUnknownModal(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    if (lastEnrolledVec && gateCam) {
+      void submitEmbeddingCrossing(lastEnrolledVec, 'center', 96, 'entry', 100, gateCam.id);
+    }
+  }
+
+  async function handleGoToStudentLogin() {
+    if (!provisionedCreds) return;
+    const text = provisionedCreds.password
+      ? `Email: ${provisionedCreds.email}\nPassword: ${provisionedCreds.password}`
+      : `Email: ${provisionedCreds.email}`;
+    await navigator.clipboard?.writeText(text).catch(() => undefined);
+    setCopiedCreds(true);
+    await clearOperatorVault().catch(() => undefined);
+    await supabase.auth.signOut().catch(() => undefined);
+    router.push(`/login?role=student&email=${encodeURIComponent(provisionedCreds.email)}`);
+    router.refresh();
   }
 
   const activeSession = activeCamera?.classroom_id
@@ -911,10 +959,95 @@ export function OperatorPortalClient({
             </span>
           </div>
         ) : locationFilter === 'gate' ? (
-          <div className="rounded-2xl border border-[#E4DFD3] bg-[#FFFDF8] px-4 py-2.5 text-xs text-[#5E6878]">
-            {t('opGateScopeDesc')}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E4DFD3] bg-[#FFFDF8] px-4 py-2.5 text-xs text-[#5E6878]">
+            <span>{t('opGateScopeDesc')}</span>
+            {activeCamera && (
+              <span className="font-semibold text-[#065F46]">
+                {t('opActiveScannerPrefix')} {activeCamera.device_name}
+              </span>
+            )}
           </div>
         ) : null}
+
+        {showRegModal && provisionedCreds && (
+          <div
+            data-testid="registration-success-modal"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/75 p-4 backdrop-blur-xs"
+          >
+            <div className="buc-card relative w-full max-w-lg space-y-4 border-2 border-[#065F46] p-5 shadow-2xl sm:p-6">
+              <button
+                type="button"
+                onClick={() => setShowRegModal(false)}
+                aria-label={t('opUnknownDismiss')}
+                className="absolute top-4 end-4 rounded-lg p-1.5 text-[#5E6878] hover:bg-[#EDE7DA]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="mt-0.5 h-7 w-7 shrink-0 text-[#065F46]" />
+                <div>
+                  <h2 className="text-base font-bold text-[#065F46] sm:text-lg">{t('opRegModalTitle')}</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-[#3E4A5C]">{t('opRegModalSubtitle')}</p>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-[#6EE7B7] bg-[#ECFDF5] p-3.5 text-xs" dir="ltr">
+                <div>
+                  <span className="block text-[10px] font-semibold uppercase text-[#5E6878]">
+                    {t('opCredEmailLabel')}
+                  </span>
+                  <span className="font-mono text-sm font-bold text-[#14213D] select-all">
+                    {provisionedCreds.email}
+                  </span>
+                </div>
+                {provisionedCreds.password && (
+                  <div>
+                    <span className="block text-[10px] font-semibold uppercase text-[#5E6878]">
+                      {t('opCredPassLabel')}
+                    </span>
+                    <span className="font-mono text-sm font-bold text-[#14213D] select-all">
+                      {provisionedCreds.password}
+                    </span>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const text = provisionedCreds.password
+                      ? `Email: ${provisionedCreds.email}\nPassword: ${provisionedCreds.password}`
+                      : `Email: ${provisionedCreds.email}`;
+                    void navigator.clipboard?.writeText(text);
+                    setCopiedCreds(true);
+                  }}
+                  className="buc-btn-secondary mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px]"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {copiedCreds ? t('opCredCopied') : t('opCredCopyBtn')}
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-2.5 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={handleTestGateEntryNow}
+                  className="buc-btn-primary inline-flex flex-1 items-center justify-center gap-2 px-4 py-3 text-xs font-bold"
+                >
+                  <ArrowUp className="h-4 w-4" />
+                  {t('opCredTestGateBtn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleGoToStudentLogin()}
+                  className="buc-btn-secondary inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-semibold"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  {t('opRegModalGoStudentBtn')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {showUnknownModal && !showRegister && (
           <section
@@ -956,6 +1089,7 @@ export function OperatorPortalClient({
 
         {lastOutcome && (
           <section
+            ref={outcomeRef}
             data-testid="gate-outcome-banner"
             className={`rounded-2xl border-2 p-5 transition ${
               lastOutcome.access_granted
@@ -1062,11 +1196,7 @@ export function OperatorPortalClient({
                   {lastEnrolledVec && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setShowRegister(false);
-                        setShowUnknownModal(false);
-                        void submitEmbeddingCrossing(lastEnrolledVec, 'center', 96, 'entry', 100);
-                      }}
+                      onClick={handleTestGateEntryNow}
                       className="buc-btn-primary px-3.5 py-2 text-xs"
                     >
                       {t('opCredTestGateBtn')}
@@ -1146,21 +1276,21 @@ export function OperatorPortalClient({
               {idOcrStatus && <span className="self-center text-xs font-medium text-[#5E6878]">{idOcrStatus}</span>}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <input
                 required
                 dir="ltr"
                 value={regIdNum}
                 onChange={(e) => setRegIdNum(e.target.value)}
                 placeholder={t('opRegIdPh')}
-                className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 font-mono text-sm"
+                className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 font-mono text-sm"
               />
               <input
                 required
                 value={regName}
                 onChange={(e) => setRegName(e.target.value)}
                 placeholder={t('opRegNamePh')}
-                className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
               />
               <input
                 type="email"
@@ -1168,19 +1298,19 @@ export function OperatorPortalClient({
                 value={regEmail}
                 onChange={(e) => setRegEmail(e.target.value)}
                 placeholder={t('opRegEmailPh')}
-                className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
               />
-              <div className="flex gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
                   value={regDept}
                   onChange={(e) => setRegDept(e.target.value)}
                   placeholder={t('opRegDeptPh')}
-                  className="flex-1 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-sm"
                 />
                 <select
                   value={regYear}
                   onChange={(e) => setRegYear(Number(e.target.value))}
-                  className="w-24 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-2 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-2.5 py-2 text-sm"
                 >
                   {[1, 2, 3, 4, 5].map((y) => (
                     <option key={y} value={y}>
@@ -1191,9 +1321,13 @@ export function OperatorPortalClient({
               </div>
             </div>
 
-            <div>
-              <p className="mb-2 text-xs font-semibold text-[#14213D]">{t('opAssignCoursesLabel')}</p>
-              <div className="flex flex-wrap gap-2">
+            <FaceEnrollCamera requiredPoses={['center', 'left', 'right']} onComplete={setRegPoses} />
+
+            <details className="rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] p-3 text-xs">
+              <summary className="cursor-pointer font-semibold text-[#14213D]">
+                {t('opOptionalCoursesSummary')}
+              </summary>
+              <div className="mt-3 flex flex-wrap gap-2">
                 {courses.map((c) => {
                   const checked = regCourses.includes(c.id);
                   return (
@@ -1202,7 +1336,7 @@ export function OperatorPortalClient({
                       className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs ${
                         checked
                           ? 'border-[#B5570B] bg-[#FFF3E6] font-semibold text-[#994606]'
-                          : 'border-[#D8D1C3] bg-[#F7F5EF] text-[#3E4A5C]'
+                          : 'border-[#D8D1C3] bg-[#FFFDF8] text-[#3E4A5C]'
                       }`}
                     >
                       <input
@@ -1220,9 +1354,7 @@ export function OperatorPortalClient({
                   );
                 })}
               </div>
-            </div>
-
-            <FaceEnrollCamera requiredPoses={['center', 'left', 'right']} onComplete={setRegPoses} />
+            </details>
 
             <button
               type="button"

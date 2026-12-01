@@ -90,6 +90,53 @@ export function faceCenterInsideBox(face: DetectedFace, outerBox: BBox): boolean
   return cx >= outerBox.x1 && cx <= outerBox.x2 && cy >= outerBox.y1 && cy <= outerBox.y2;
 }
 
+async function runScrfdDetection(
+  detector: ort.InferenceSession,
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  maxFaces: number,
+  filterInBox?: BBox
+): Promise<DetectedFace[]> {
+  const { tensorData, meta } = prepareScrfdInput(rgba, width, height, detInputSize, sharedDetBuffer);
+  let detTensor: ort.Tensor | null = null;
+  let detOutputs: ort.InferenceSession.ReturnType | null = null;
+  try {
+    detTensor = new ort.Tensor('float32', tensorData, [1, 3, detInputSize, detInputSize]);
+    detOutputs = await detector.run({ 'input.1': detTensor });
+    const outViews: Record<string, { data: Float32Array }> = {};
+    for (const name of Object.keys(detOutputs)) {
+      outViews[name] = { data: detOutputs[name].data as Float32Array };
+    }
+    const rawFaces = decodeScrfdOutputs(outViews, meta, 0.5, 0.4);
+    return (filterInBox ? rawFaces.filter((f) => faceCenterInsideBox(f, filterInBox)) : rawFaces).slice(0, maxFaces);
+  } finally {
+    detTensor?.dispose();
+    if (detOutputs) disposeOutputs(detOutputs);
+  }
+}
+
+/**
+ * Lightweight SCRFD-only pose & quality probe for live UI guidance without running ArcFace.
+ */
+export function inspectFacePoseQuick(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number
+): Promise<{ faceCount: number; quality: FaceQualityReport | null }> {
+  return withVisionLock(async () => {
+    if (width <= 0 || height <= 0) return { faceCount: 0, quality: null };
+    const [detector] = await preloadFaceModels();
+    const faces = await runScrfdDetection(detector, rgba, width, height, 2);
+    if (faces.length !== 1) return { faceCount: faces.length, quality: null };
+    const f = faces[0];
+    return {
+      faceCount: 1,
+      quality: evaluateFaceQuality(rgba, width, height, f.box, f.landmarks),
+    };
+  });
+}
+
 export function detectAndEmbedFaces(
   rgba: Uint8ClampedArray | Uint8Array,
   width: number,
@@ -100,26 +147,7 @@ export function detectAndEmbedFaces(
   return withVisionLock(async () => {
     if (width <= 0 || height <= 0) return [];
     const [detector, embedder] = await preloadFaceModels();
-    const { tensorData, meta } = prepareScrfdInput(rgba, width, height, detInputSize, sharedDetBuffer);
-
-    let detTensor: ort.Tensor | null = null;
-    let detOutputs: ort.InferenceSession.ReturnType | null = null;
-    let faces: DetectedFace[] = [];
-
-    try {
-      detTensor = new ort.Tensor('float32', tensorData, [1, 3, detInputSize, detInputSize]);
-      detOutputs = await detector.run({ 'input.1': detTensor });
-
-      const outViews: Record<string, { data: Float32Array }> = {};
-      for (const name of Object.keys(detOutputs)) {
-        outViews[name] = { data: detOutputs[name].data as Float32Array };
-      }
-      const rawFaces = decodeScrfdOutputs(outViews, meta, 0.5, 0.4);
-      faces = (filterInBox ? rawFaces.filter((f) => faceCenterInsideBox(f, filterInBox)) : rawFaces).slice(0, maxFaces);
-    } finally {
-      detTensor?.dispose();
-      if (detOutputs) disposeOutputs(detOutputs);
-    }
+    const faces = await runScrfdDetection(detector, rgba, width, height, maxFaces, filterInBox);
 
     const results: AnalyzedFaceFrame[] = [];
     for (const face of faces) {

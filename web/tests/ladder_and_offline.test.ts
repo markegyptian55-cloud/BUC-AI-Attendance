@@ -9,6 +9,7 @@ import {
   OperatorOfflinePack,
 } from '../src/lib/offline/gateOfflineDb';
 import { buildCsvDocument, sanitizeCsvCell } from '../src/lib/csvExport';
+import { doesPoseSatisfyStep, resolveScreenPose } from '../src/lib/vision/quality';
 
 const UNIT_VEC = Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0));
 const OTHER_VEC = Array.from({ length: 512 }, (_, i) => (i === 1 ? 1 : 0));
@@ -214,5 +215,15 @@ describe('Offline Encrypted Store, Schedule Ladder & CSV Security', () => {
     expect(sanitizeCsvCell('@SUM(1+1)')).toBe("'@SUM(1+1)");
     const doc = buildCsvDocument(['Name', 'Score'], [['=Evil', 98]]);
     expect(doc).toContain("'=Evil,98");
+  });
+
+  it('maps front-camera mirrored yaw pose accurately to screen guide arrows', () => {
+    expect(resolveScreenPose('right', true, false)).toBe('left');
+    expect(resolveScreenPose('left', true, false)).toBe('right');
+    expect(resolveScreenPose('left', false, false)).toBe('left');
+    expect(resolveScreenPose('left', true, true)).toBe('left');
+    expect(doesPoseSatisfyStep('center', 'center', [])).toBe(true);
+    expect(doesPoseSatisfyStep('center', 'left', ['center'])).toBe(false);
+    expect(doesPoseSatisfyStep('left', 'left', ['center'])).toBe(true);
   });
 });

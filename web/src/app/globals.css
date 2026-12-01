@@ -88,3 +88,121 @@ body {
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* ============================================================================
+   BUC Midnight Slate Dark Mode (Activated via html[data-theme="dark"])
+   ============================================================================ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-page: #0b1220;
+  --bg-card: #111b2e;
+  --bg-alt: #1a2740;
+  --border-subtle: #24334f;
+  --border-strong: #324466;
+  --ink-navy: #f3efe6;
+  --ink-slate: #cbd5e1;
+  --ink-muted: #94a3b8;
+  --brand-primary: #d96b16;
+  --brand-primary-hover: #f29b4a;
+  --status-success: #6ee7b7;
+  --status-success-bg: #0b2e26;
+  --status-warning: #fcd34d;
+  --status-warning-bg: #2c210b;
+  --status-danger: #fca5a5;
+  --status-danger-bg: #311216;
+}
+
+html[data-theme="dark"] .buc-card {
+  background-color: var(--bg-card);
+  border-color: var(--border-subtle);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+html[data-theme="dark"] .buc-btn-secondary:hover:not(:disabled) {
+  background-color: #243554;
+}
+
+html[data-theme="dark"] .bg-\[\#F7F5EF\] {
+  background-color: #0b1220 !important;
+}
+
+html[data-theme="dark"] .bg-\[\#FFFDF8\],
+html[data-theme="dark"] .bg-\[\#FFFDF8\]\/95,
+html[data-theme="dark"] .bg-white {
+  background-color: #111b2e !important;
+}
+
+html[data-theme="dark"] .bg-\[\#EDE7DA\] {
+  background-color: #1a2740 !important;
+}
+
+html[data-theme="dark"] .text-\[\#14213D\] {
+  color: #f3efe6 !important;
+}
+
+html[data-theme="dark"] .text-\[\#3E4A5C\] {
+  color: #cbd5e1 !important;
+}
+
+html[data-theme="dark"] .text-\[\#5E6878\] {
+  color: #94a3b8 !important;
+}
+
+html[data-theme="dark"] .text-\[\#B5570B\],
+html[data-theme="dark"] .text-\[\#994606\],
+html[data-theme="dark"] .text-\[\#7C3A06\] {
+  color: #fbbf77 !important;
+}
+
+html[data-theme="dark"] .border-\[\#E4DFD3\],
+html[data-theme="dark"] .border-\[\#D8D1C3\],
+html[data-theme="dark"] .border-\[\#EDE7DA\] {
+  border-color: #263654 !important;
+}
+
+html[data-theme="dark"] .divide-\[\#EDE7DA\] > :not(:last-child) {
+  border-color: #263654 !important;
+}
+
+html[data-theme="dark"] .bg-\[\#ECFDF5\] {
+  background-color: #0b2e26 !important;
+}
+html[data-theme="dark"] .text-\[\#065F46\] {
+  color: #6ee7b7 !important;
+}
+html[data-theme="dark"] .border-\[\#A7F3D0\],
+html[data-theme="dark"] .border-\[\#6EE7B7\] {
+  border-color: #155e4c !important;
+}
+
+html[data-theme="dark"] .bg-\[\#FEF2F2\] {
+  background-color: #311216 !important;
+}
+html[data-theme="dark"] .text-\[\#991B1B\] {
+  color: #fca5a5 !important;
+}
+html[data-theme="dark"] .border-\[\#FECACA\],
+html[data-theme="dark"] .border-\[\#B91C1C\] {
+  border-color: #7f1d1d !important;
+}
+
+html[data-theme="dark"] .bg-\[\#FEF3C7\],
+html[data-theme="dark"] .bg-\[\#FFF3E6\] {
+  background-color: #2d1f0d !important;
+}
+html[data-theme="dark"] .text-\[\#92400E\] {
+  color: #fcd34d !important;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background-color: #162238 !important;
+  color: #f3efe6 !important;
+  border-color: #324466 !important;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: #7e8da6 !important;
+}

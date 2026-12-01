@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { IBM_Plex_Sans, IBM_Plex_Mono, Cairo } from 'next/font/google';
 import './globals.css';
 import { LanguageProvider } from '@/components/LanguageProvider';
+import { ThemeProvider } from '@/components/ThemeProvider';
 import { SwRegistrar } from '@/components/SwRegistrar';
 
 const ibmPlexSans = IBM_Plex_Sans({
@@ -48,8 +49,10 @@ export default function RootLayout({
     >
       <body className="font-sans antialiased bg-[#F7F5EF] text-[#14213D]">
         <LanguageProvider>
-          <SwRegistrar />
-          {children}
+          <ThemeProvider>
+            <SwRegistrar />
+            {children}
+          </ThemeProvider>
         </LanguageProvider>
       </body>
     </html>

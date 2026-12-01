@@ -7,7 +7,12 @@ export default async function OperatorPage() {
   const { supabase, user, profile } = await requirePortalUser(['operator', 'admin']);
 
   const [{ data: cameras }, { data: courses }, { data: sessions }] = await Promise.all([
-    supabase.from('camera_devices').select('*, classrooms(room_number)').eq('status', 'active').order('location_type'),
+    supabase
+      .from('camera_devices')
+      .select('*, classrooms(room_number)')
+      .eq('status', 'active')
+      .order('location_type', { ascending: false })
+      .order('device_name', { ascending: true }),
     supabase.from('courses').select('*').order('course_code'),
     supabase
       .from('class_sessions')

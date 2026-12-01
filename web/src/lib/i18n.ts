@@ -519,6 +519,24 @@ const enDict = {
   stuSeatNumberBadge: 'Seat #',
   stuPassValidityPrefix: 'Campus Pass Validity:',
   stuAutoReroutedNotice: 'Section A was full (60/60), so you were automatically assigned to an open alternate time slot.',
+
+  // v2.6 Guided Pose HUD, Registration Pop-Up Modal, Optional Gate Courses & Dark Mode
+  opActiveScannerPrefix: 'Active Scanner:',
+  opOptionalCoursesSummary: 'Optional: Pre-assign Courses Now (Students normally select courses in Student Portal)',
+  opRegModalTitle: 'Registration Complete! 24h Campus Pass Active',
+  opRegModalSubtitle: 'Your face biometrics are saved in the database and a confirmed Student Portal account was just created:',
+  opRegModalGoStudentBtn: 'Go to Student Account Login',
+  opJumpToTopBtn: 'Jump to Result',
+  camAutoCaptureToggle: 'Auto-Capture When Aligned',
+  camHudCenter: 'Look straight into the green circle',
+  camHudLeft: 'Turn slowly toward the LEFT arrow',
+  camHudRight: 'Turn slowly toward the RIGHT arrow',
+  camHudUp: 'Tilt chin slightly UP toward arrow',
+  camHudDown: 'Tilt chin slightly DOWN toward arrow',
+  camHudMatched: 'Angle Matched! Hold steady...',
+  camHudHoldSteady: 'Align your face inside the oval...',
+  themeDarkLabel: 'Dark Mode',
+  themeLightLabel: 'Light Mode',
 } as const;
 
 export type TranslationKey = keyof typeof enDict;
@@ -847,6 +865,24 @@ const arDict: Record<TranslationKey, string> = {
   stuSeatNumberBadge: 'مقعد رقم',
   stuPassValidityPrefix: 'صلاحية بطاقة الحرم:',
   stuAutoReroutedNotice: 'المجموعة الأولى كانت مكتملة 60/60، لذا تم تسجيلك تلقائيًا في الموعد البديل المتاح.',
+
+  // v2.6 Guided Pose HUD, Registration Pop-Up Modal, Optional Gate Courses & Dark Mode
+  opActiveScannerPrefix: 'السكانر النشط الآن:',
+  opOptionalCoursesSummary: 'اختياري: تسجيل مقررات مسبقًا عند البوابة (الطالب يختار مواده عادةً من بوابة الطالب)',
+  opRegModalTitle: 'تم التسجيل بنجاح! تصريح 24 ساعة مفعل الآن',
+  opRegModalSubtitle: 'تم حفظ بصمة وجهك في قاعدة البيانات وإنشاء حساب بوابة الطالب الجامعي الخاص بك:',
+  opRegModalGoStudentBtn: 'اذهب لتسجيل دخول الطالب الآن',
+  opJumpToTopBtn: 'انتقل للنتيجة بأعلى',
+  camAutoCaptureToggle: 'التقاط تلقائي عند ثبات الزاوية',
+  camHudCenter: 'انظر مباشرة إلى الدائرة الوسطى',
+  camHudLeft: 'حرك وجهك ببطء نحو السهم الأيسر ←',
+  camHudRight: 'حرك وجهك ببطء نحو السهم الأيمن →',
+  camHudUp: 'ارفع ذقنك قليلًا نحو السهم العلوي ↑',
+  camHudDown: 'اخفض ذقنك قليلًا نحو السهم السفلي ↓',
+  camHudMatched: 'ممتاز! الزاوية مضبوطة — اثبت لحظة...',
+  camHudHoldSteady: 'ضع وجهك داخل الإطار البيضاوي واتبع السهم...',
+  themeDarkLabel: 'الوضع الليلي',
+  themeLightLabel: 'الوضع النهاري',
 };
 
 export const TRANSLATIONS: Record<Lang, Record<TranslationKey, string>> = {

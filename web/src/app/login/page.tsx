@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useLang } from '@/components/LanguageProvider';
+import { ThemeToggleButton } from '@/components/ThemeProvider';
 import { PortalFooter } from '@/components/PortalNav';
 import { CampusRole, getRoleLabel, getRoleSpec, ROLE_CATALOG } from '@/lib/i18n';
 
@@ -64,6 +65,16 @@ export default function LoginPage() {
   });
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const paramRole = params.get('role') as CampusRole | null;
+    const paramEmail = params.get('email');
+    if (paramRole && ['student', 'teacher', 'operator', 'admin'].includes(paramRole)) {
+      queueMicrotask(() => setSelectedRole(paramRole));
+    }
+    if (paramEmail) {
+      queueMicrotask(() => setEmail(paramEmail));
+    }
+
     let active = true;
     async function loadConfig() {
       try {
@@ -249,6 +260,8 @@ export default function LoginPage() {
               <Sparkles className="h-3.5 w-3.5" />
               {t('loginBadge')}
             </span>
+
+            <ThemeToggleButton />
 
             <button
               type="button"

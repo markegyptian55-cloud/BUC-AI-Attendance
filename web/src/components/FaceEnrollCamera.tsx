@@ -1,9 +1,21 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Camera, CheckCircle2, RotateCcw, Upload } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Camera,
+  CheckCircle2,
+  CircleDot,
+  RotateCcw,
+  Upload,
+} from 'lucide-react';
 import { PoseLabel, VISION_CONFIG } from '@/lib/vision/config';
-import { detectAndEmbedFaces } from '@/lib/vision/modelLoader';
+import { detectAndEmbedFaces, inspectFacePoseQuick } from '@/lib/vision/modelLoader';
+import { doesPoseSatisfyStep, HeadPose, resolveScreenPose } from '@/lib/vision/quality';
 import { cosineSimilarity } from '@/lib/offline/gateOfflineDb';
 import { useLang } from '@/components/LanguageProvider';
 import { getSystemReasonLabel, TranslationKey } from '@/lib/i18n';
@@ -35,6 +47,14 @@ const POSE_CHIP_KEYS: Record<Exclude<PoseLabel, 'id_card'>, TranslationKey> = {
   down: 'poseDownLabel',
 };
 
+const POSE_HUD_KEYS: Record<Exclude<PoseLabel, 'id_card'>, TranslationKey> = {
+  center: 'camHudCenter',
+  left: 'camHudLeft',
+  right: 'camHudRight',
+  up: 'camHudUp',
+  down: 'camHudDown',
+};
+
 export function FaceEnrollCamera({
   requiredPoses = ['center', 'left', 'right', 'up', 'down'],
   onComplete,
@@ -44,7 +64,6 @@ export function FaceEnrollCamera({
 }) {
   const { lang, t } = useLang();
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const previewUrlsRef = useRef<string[]>([]);
@@ -60,6 +79,12 @@ export function FaceEnrollCamera({
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [mirrorPreview, setMirrorPreview] = useState(true);
   const [unflipCapture, setUnflipCapture] = useState(false);
+  const [autoCapture, setAutoCapture] = useState(true);
+  const [liveMatched, setLiveMatched] = useState(false);
+  const [liveProbeMsg, setLiveProbeMsg] = useState<string | null>(null);
+  const capturedScreenPosesRef = useRef<HeadPose[]>([]);
+  const matchStreakRef = useRef(0);
+  const captureBusyRef = useRef(false);
 
   const nextPoseIndex = captured.length;
   const targetPose =
@@ -160,11 +185,16 @@ export function FaceEnrollCamera({
         return;
       }
 
-      if (strictPoseMatch && target !== 'center' && quality.pose === 'center') {
+      const screenPose = resolveScreenPose(quality.pose, mirrorPreview, unflipCapture);
+      if (
+        strictPoseMatch &&
+        !doesPoseSatisfyStep(screenPose, target, capturedScreenPosesRef.current)
+      ) {
+        const dirHint = t(POSE_HUD_KEYS[target]);
         setErrorMsg(
           lang === 'ar'
-            ? `${t(POSE_PROMPT_KEYS[target])} (الزاوية المرصودة: أمام)`
-            : `POSE_HINT: Please ${t(POSE_PROMPT_KEYS[target]).toLowerCase()} (detected ${quality.pose}).`
+            ? `${dirHint} (الوضع الحالي: ${t(POSE_CHIP_KEYS[screenPose])})`
+            : `POSE_HINT: ${dirHint} (currently ${screenPose}).`
         );
         return;
       }
@@ -202,6 +232,11 @@ export function FaceEnrollCamera({
         previewUrl,
       };
 
+      capturedScreenPosesRef.current = [...capturedScreenPosesRef.current, screenPose];
+      matchStreakRef.current = 0;
+      setLiveMatched(false);
+      setLiveProbeMsg(null);
+
       const nextList = [...captured, sample];
       setCaptured(nextList);
       setErrorMsg(null);
@@ -212,22 +247,63 @@ export function FaceEnrollCamera({
         onComplete(nextList);
       }
     },
-    [captured, lang, onComplete, requiredPoses.length, stopStream, t]
+    [captured, lang, mirrorPreview, onComplete, requiredPoses.length, stopStream, t, unflipCapture]
   );
 
-  async function handleCaptureClick(strictPoseMatch = false) {
-    if (!videoRef.current || !targetPose || busy) return;
-    setBusy(true);
-    setErrorMsg(null);
-    try {
+  const captureFromLiveVideo = useCallback(
+    async (strictPoseMatch = true) => {
+      if (!videoRef.current || !targetPoseRef.current || captureBusyRef.current) return;
+      captureBusyRef.current = true;
+      setBusy(true);
+      setErrorMsg(null);
+      try {
+        const video = videoRef.current;
+        const w = video.videoWidth || 640;
+        const h = video.videoHeight || 480;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas 2D context unavailable.');
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (unflipCapture) {
+          ctx.translate(w, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(video, 0, 0, w, h);
+        ctx.restore();
+        const imageData = ctx.getImageData(0, 0, w, h);
+        await processFramePixels(imageData.data, w, h, canvas, strictPoseMatch);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : t('authErrGeneric'));
+      } finally {
+        captureBusyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [processFramePixels, t, unflipCapture]
+  );
+
+  useEffect(() => {
+    if (!cameraReady || !targetPose) {
+      matchStreakRef.current = 0;
+      return;
+    }
+
+    let cancelled = false;
+    const probeCanvas = document.createElement('canvas');
+
+    const timer = setInterval(async () => {
+      if (cancelled || captureBusyRef.current || !videoRef.current || !targetPoseRef.current) return;
       const video = videoRef.current;
-      const w = video.videoWidth || 640;
-      const h = video.videoHeight || 480;
-      const canvas = canvasRef.current || document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D context unavailable.');
+      if (video.readyState < 2 || !video.videoWidth) return;
+      const w = Math.min(480, video.videoWidth);
+      const h = Math.round((video.videoHeight / video.videoWidth) * w);
+      probeCanvas.width = w;
+      probeCanvas.height = h;
+      const ctx = probeCanvas.getContext('2d');
+      if (!ctx) return;
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       if (unflipCapture) {
@@ -236,13 +312,55 @@ export function FaceEnrollCamera({
       }
       ctx.drawImage(video, 0, 0, w, h);
       ctx.restore();
-      const imageData = ctx.getImageData(0, 0, w, h);
-      await processFramePixels(imageData.data, w, h, canvas, strictPoseMatch);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : t('authErrGeneric'));
-    } finally {
-      setBusy(false);
-    }
+      const img = ctx.getImageData(0, 0, w, h);
+
+      try {
+        const probe = await inspectFacePoseQuick(img.data, w, h);
+        if (cancelled || !targetPoseRef.current) return;
+        if (probe.faceCount === 0 || !probe.quality) {
+          matchStreakRef.current = 0;
+          setLiveMatched(false);
+          setLiveProbeMsg(t('camHudHoldSteady'));
+          return;
+        }
+        if (!probe.quality.ok) {
+          matchStreakRef.current = 0;
+          setLiveMatched(false);
+          setLiveProbeMsg(getSystemReasonLabel(probe.quality.reason || '', lang));
+          return;
+        }
+        const screenPose = resolveScreenPose(probe.quality.pose, mirrorPreview, unflipCapture);
+        const matched = doesPoseSatisfyStep(
+          screenPose,
+          targetPoseRef.current,
+          capturedScreenPosesRef.current
+        );
+        if (matched) {
+          matchStreakRef.current += 1;
+          setLiveMatched(true);
+          setLiveProbeMsg(t('camHudMatched'));
+          if (autoCapture && matchStreakRef.current >= 2) {
+            matchStreakRef.current = 0;
+            void captureFromLiveVideo(true);
+          }
+        } else {
+          matchStreakRef.current = 0;
+          setLiveMatched(false);
+          setLiveProbeMsg(t(POSE_HUD_KEYS[targetPoseRef.current]));
+        }
+      } catch {
+        // Ignore transient warm-up frames
+      }
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [autoCapture, cameraReady, captureFromLiveVideo, lang, mirrorPreview, t, targetPose, unflipCapture]);
+
+  async function handleCaptureClick(strictPoseMatch = false) {
+    await captureFromLiveVideo(strictPoseMatch);
   }
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -255,7 +373,7 @@ export function FaceEnrollCamera({
       const scale = Math.min(640 / bmp.width, 640 / bmp.height, 1);
       const w = Math.max(112, Math.round(bmp.width * scale));
       const h = Math.max(112, Math.round(bmp.height * scale));
-      const canvas = canvasRef.current || document.createElement('canvas');
+      const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d');
@@ -274,6 +392,10 @@ export function FaceEnrollCamera({
 
   function handleReset() {
     captured.forEach((c) => URL.revokeObjectURL(c.previewUrl));
+    capturedScreenPosesRef.current = [];
+    matchStreakRef.current = 0;
+    setLiveMatched(false);
+    setLiveProbeMsg(null);
     setCaptured([]);
     setErrorMsg(null);
     setCustomStatus(null);
@@ -395,6 +517,15 @@ export function FaceEnrollCamera({
             />
             {t('opCamUnflipToggle')}
           </label>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-[#14213D]">
+            <input
+              type="checkbox"
+              checked={autoCapture}
+              onChange={(e) => setAutoCapture(e.target.checked)}
+              className="accent-[#065F46]"
+            />
+            {t('camAutoCaptureToggle')}
+          </label>
         </div>
       </div>
 
@@ -406,13 +537,61 @@ export function FaceEnrollCamera({
           muted
           className={`aspect-video w-full object-cover ${mirrorPreview ? '-scale-x-100' : ''}`}
         />
-        <canvas ref={canvasRef} className="hidden" />
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="h-48 w-36 rounded-[50%] border-2 border-dashed border-[#F29B4A]/90 shadow-[0_0_0_9999px_rgba(20,33,61,0.22)]" />
+
+        {targetPose && (
+          <div className="pointer-events-none absolute top-3 right-3 left-3 flex justify-center">
+            <div
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold shadow-md backdrop-blur ${
+                cameraReady && liveMatched
+                  ? 'bg-[#065F46]/90 text-white'
+                  : 'bg-[#14213D]/85 text-[#FDE68A]'
+              }`}
+            >
+              {t('camStepLabel')} {nextPoseIndex + 1}/{requiredPoses.length}:{' '}
+              {cameraReady && liveMatched ? t('camHudMatched') : t(POSE_HUD_KEYS[targetPose])}
+            </div>
+          </div>
+        )}
+
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center" dir="ltr">
+          <div className="relative flex items-center justify-center">
+            <div
+              className={`h-48 w-36 rounded-[50%] transition-all duration-200 ${
+                cameraReady && targetPose && liveMatched
+                  ? 'scale-105 border-4 border-[#10B981] shadow-[0_0_0_9999px_rgba(6,95,70,0.20)]'
+                  : 'border-2 border-dashed border-[#F29B4A]/95 shadow-[0_0_0_9999px_rgba(20,33,61,0.28)]'
+              }`}
+            />
+            {targetPose === 'center' && (
+              <CircleDot className="absolute h-8 w-8 animate-pulse text-[#F29B4A]" />
+            )}
+            {targetPose === 'left' && (
+              <div className="absolute -left-12 flex h-10 w-10 animate-pulse items-center justify-center rounded-full bg-[#B5570B] text-white shadow-lg">
+                <ArrowLeft className="h-6 w-6" />
+              </div>
+            )}
+            {targetPose === 'right' && (
+              <div className="absolute -right-12 flex h-10 w-10 animate-pulse items-center justify-center rounded-full bg-[#B5570B] text-white shadow-lg">
+                <ArrowRight className="h-6 w-6" />
+              </div>
+            )}
+            {targetPose === 'up' && (
+              <div className="absolute -top-11 flex h-9 w-9 animate-pulse items-center justify-center rounded-full bg-[#B5570B] text-white shadow-lg">
+                <ArrowUp className="h-5 w-5" />
+              </div>
+            )}
+            {targetPose === 'down' && (
+              <div className="absolute -bottom-11 flex h-9 w-9 animate-pulse items-center justify-center rounded-full bg-[#B5570B] text-white shadow-lg">
+                <ArrowDown className="h-5 w-5" />
+              </div>
+            )}
+          </div>
         </div>
-        <div className="absolute right-3 bottom-3 left-3 flex items-center justify-between rounded-lg bg-[#14213D]/80 px-3 py-1.5 text-xs text-[#FFFDF8]">
-          <span>{customStatus ?? t(statusKey)}</span>
-          <span className="tabular-nums font-mono" dir="ltr">
+        <div className="absolute right-3 bottom-3 left-3 flex items-center justify-between gap-2 rounded-lg bg-[#14213D]/85 px-3 py-1.5 text-xs text-[#FFFDF8]">
+          <span className="truncate">
+            {(cameraReady && targetPose ? liveProbeMsg : null) ?? customStatus ?? t(statusKey)}
+          </span>
+          <span className="shrink-0 tabular-nums font-mono" dir="ltr">
             {captured.length}/{requiredPoses.length}
           </span>
         </div>

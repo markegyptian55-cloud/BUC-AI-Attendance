@@ -1,15 +1,53 @@
 import { BBox, Point2D, PoseLabel, VISION_CONFIG } from './config';
 
+export type HeadPose = Exclude<PoseLabel, 'id_card'>;
+
 export interface FaceQualityReport {
   ok: boolean;
   reason: string | null;
-  pose: Exclude<PoseLabel, 'id_card'>;
+  pose: HeadPose;
   yawRatio: number;
   pitchRatio: number;
   blurVariance: number;
   luminance: number;
   qualityScore: number;
   livenessScore: number;
+}
+
+/**
+ * Maps raw camera landmark pose into the user's on-screen perspective direction.
+ * When preview uses CSS mirroring (-scale-x-100) without flipping canvas pixels,
+ * raw 'left' maps to screen 'right' and vice versa.
+ */
+export function resolveScreenPose(
+  rawPose: HeadPose,
+  previewMirrored: boolean,
+  canvasFlipped: boolean
+): HeadPose {
+  const netFlipped = previewMirrored !== canvasFlipped;
+  if (!netFlipped) return rawPose;
+  if (rawPose === 'left') return 'right';
+  if (rawPose === 'right') return 'left';
+  return rawPose;
+}
+
+/**
+ * Checks whether the current screen-normalized head pose satisfies the requested capture step.
+ */
+export function doesPoseSatisfyStep(
+  detectedScreenPose: HeadPose,
+  targetPose: HeadPose,
+  alreadyCapturedScreenPoses: readonly HeadPose[] = []
+): boolean {
+  if (targetPose === 'center') return detectedScreenPose === 'center';
+  if (detectedScreenPose === targetPose) return true;
+  if (
+    (targetPose === 'left' || targetPose === 'right') &&
+    (detectedScreenPose === 'left' || detectedScreenPose === 'right')
+  ) {
+    return !alreadyCapturedScreenPoses.includes(detectedScreenPose);
+  }
+  return false;
 }
 
 /**
