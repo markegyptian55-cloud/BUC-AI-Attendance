@@ -413,11 +413,11 @@ export function StudentPortalClient({
                 <table className="w-full text-start text-xs">
                   <thead>
                     <tr className="border-b border-[#E4DFD3] text-[#5E6878]">
-                      <th className="py-2 pe-3 font-semibold">{t('stuColCourse')}</th>
-                      <th className="py-2 pe-3 font-semibold">{t('stuColStatus')}</th>
-                      <th className="py-2 pe-3 font-semibold">{t('stuColEntryExit')}</th>
-                      <th className="py-2 pe-3 font-semibold">{t('stuColDuration')}</th>
-                      <th className="py-2 pe-3 font-semibold">{t('stuColLateDed')}</th>
+                      <th className="py-2 pe-4 font-semibold">{t('stuColCourse')}</th>
+                      <th className="py-2 pe-4 font-semibold">{t('stuColStatus')}</th>
+                      <th className="py-2 pe-4 font-semibold">{t('stuColEntryExit')}</th>
+                      <th className="py-2 pe-4 font-semibold">{t('stuColDuration')}</th>
+                      <th className="py-2 pe-4 font-semibold">{t('stuColLateDed')}</th>
                       <th className="py-2 font-semibold">{t('stuColNotes')}</th>
                     </tr>
                   </thead>
@@ -431,10 +431,10 @@ export function StudentPortalClient({
                     ) : (
                       attendanceRecords.map((rec) => (
                         <tr key={rec.id}>
-                          <td className="py-2.5 pe-3 font-medium text-[#14213D]">
+                          <td className="py-2.5 pe-4 font-medium text-[#14213D]">
                             {rec.class_sessions?.courses?.course_code} · {rec.class_sessions?.section_label}
                           </td>
-                          <td className="py-2.5 pe-3">
+                          <td className="py-2.5 pe-4">
                             <StatusBadge
                               tone={
                                 rec.status === 'present' || rec.status === 'excused'
@@ -447,7 +447,7 @@ export function StudentPortalClient({
                               {getAttendanceStatusLabel(rec.status, lang)}
                             </StatusBadge>
                           </td>
-                          <td className="py-2.5 pe-3 font-mono text-[11px] text-[#3E4A5C]" dir="ltr">
+                          <td className="whitespace-nowrap py-2.5 pe-4 font-mono text-[11px] text-[#3E4A5C]" dir="ltr">
                             {rec.first_entry_at
                               ? new Date(rec.first_entry_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                               : '—'}
@@ -456,11 +456,13 @@ export function StudentPortalClient({
                               ? new Date(rec.last_exit_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                               : '—'}
                           </td>
-                          <td className="tabular-nums py-2.5 pe-3 font-mono">
+                          <td className="tabular-nums whitespace-nowrap py-2.5 pe-4 font-mono">
                             {rec.total_duration_minutes} {t('stuMinSuffix')}
                           </td>
-                          <td className="tabular-nums py-2.5 pe-3 font-mono text-[#991B1B]" dir="ltr">
-                            {rec.minutes_late > 0 ? `+${rec.minutes_late}m ` : ''}-{rec.points_deducted} {t('stuPtsWord')}
+                          <td className="tabular-nums whitespace-nowrap py-2.5 pe-4 font-mono text-[#991B1B]">
+                            {rec.minutes_late > 0 ? <span dir="ltr">+{rec.minutes_late}m </span> : null}
+                            <span dir="ltr">{rec.points_deducted > 0 ? `-${rec.points_deducted}` : '0'}</span>{' '}
+                            {t('stuPtsWord')}
                           </td>
                           <td className="py-2.5 text-[#5E6878]">
                             {rec.is_manually_corrected ? rec.correction_reason : t('stuAutoVision')}

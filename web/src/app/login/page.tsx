@@ -415,11 +415,12 @@ export default function LoginPage() {
                     </div>
                   )}
 
-                  <div className="relative mb-4 flex items-center justify-center">
-                    <div className="w-full border-t border-[#E4DFD3]" />
-                    <span className="bg-[#FFFDF8] px-3 text-[11px] font-medium tracking-wide text-[#5E6878]">
+                  <div className="mb-4 flex items-center gap-3">
+                    <div className="h-px flex-1 bg-[#E4DFD3]" />
+                    <span className="shrink-0 whitespace-nowrap text-[11px] font-medium tracking-wide text-[#5E6878]">
                       {t('orUseEmail')}
                     </span>
+                    <div className="h-px flex-1 bg-[#E4DFD3]" />
                   </div>
                 </>
               )}
