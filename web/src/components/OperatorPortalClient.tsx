@@ -117,7 +117,8 @@ export function OperatorPortalClient({
   const activeCamera =
     filteredCameras.find((c) => c.id === selectedCameraId) ?? filteredCameras[0] ?? cameras[0] ?? null;
 
-  const [autoScan, setAutoScan] = useState(false);
+  const [autoScan, setAutoScan] = useState(true);
+  const [liveWatchMsg, setLiveWatchMsg] = useState<string | null>(null);
   const [bodyTrackMode, setBodyTrackMode] = useState(false);
   const [simulateOffline, setSimulateOffline] = useState(false);
   const [camFacing, setCamFacing] = useState<'user' | 'environment'>('user');
@@ -225,10 +226,14 @@ export function OperatorPortalClient({
     };
   }, [handleFlushOutbox, handleSyncPack]);
 
-  function switchLocationMode(next: 'gate' | 'classroom') {
-    setLocationFilter(next);
-    const firstMatch = cameras.find((c) => c.location_type === next);
-    if (firstMatch) selectCameraById(firstMatch.id);
+  function handlePickCameraLocation(cam: typeof cameras[number]) {
+    setLocationFilter(cam.location_type as 'gate' | 'classroom');
+    selectCameraById(cam.id);
+    debouncerRef.current.reset();
+    setLastOutcome(null);
+    setShowUnknownModal(false);
+    setLiveWatchMsg(null);
+    setAutoScan(true);
   }
 
   function drawScannerVideoFrame(
@@ -444,6 +449,10 @@ export function OperatorPortalClient({
     if (!activeCamera) return;
     const faces = await detectAndEmbedFaces(rgba, width, height, 2, filterInBox);
     if (faces.length === 0) {
+      if (enforceLocalDebounce) {
+        setLiveWatchMsg(t('opAutoWatchIdle'));
+        return;
+      }
       setLastOutcome({
         timestamp: new Date().toLocaleTimeString(),
         event_type: eventType,
@@ -457,6 +466,7 @@ export function OperatorPortalClient({
       return;
     }
 
+    setLiveWatchMsg(null);
     const best = faces[0];
     if (enforceLocalDebounce) {
       const quickKey = `${activeCamera.id}:${Math.round(best.embedding[0] * 100)}_${Math.round(best.embedding[1] * 100)}_${Math.round(best.embedding[2] * 100)}`;
@@ -810,10 +820,13 @@ export function OperatorPortalClient({
   function handleTestGateEntryNow() {
     const gateCam = cameras.find((c) => c.location_type === 'gate') ?? cameras[0] ?? null;
     setLocationFilter('gate');
-    if (gateCam) setSelectedCameraId(gateCam.id);
+    if (gateCam) selectCameraById(gateCam.id);
+    debouncerRef.current.reset();
     setShowRegModal(false);
     setShowRegister(false);
     setShowUnknownModal(false);
+    setLiveWatchMsg(null);
+    setAutoScan(true);
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -859,35 +872,27 @@ export function OperatorPortalClient({
         {/* Top Mode & Vault Toolbar */}
         <section className="buc-card flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => switchLocationMode('gate')}
-              className={`rounded-xl px-3.5 py-2 text-xs font-semibold ${
-                locationFilter === 'gate' ? 'bg-[#14213D] text-white' : 'bg-[#EDE7DA] text-[#3E4A5C]'
-              }`}
-            >
-              {t('gateMode')}
-            </button>
-            <button
-              type="button"
-              onClick={() => switchLocationMode('classroom')}
-              className={`rounded-xl px-3.5 py-2 text-xs font-semibold ${
-                locationFilter === 'classroom' ? 'bg-[#14213D] text-white' : 'bg-[#EDE7DA] text-[#3E4A5C]'
-              }`}
-            >
-              {t('classroomMode')}
-            </button>
-            <select
-              value={selectedCameraId}
-              onChange={(e) => selectCameraById(e.target.value)}
-              className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs font-semibold text-[#14213D]"
-            >
-              {filteredCameras.map((cam) => (
-                <option key={cam.id} value={cam.id}>
-                  {cam.device_name} ({cam.classrooms?.room_number || cam.location_type})
-                </option>
-              ))}
-            </select>
+            <span className="text-xs font-bold text-[#5E6878]">{t('opChooseLocationLabel')}</span>
+            {cameras.map((cam) => {
+              const isSelected = activeCamera?.id === cam.id;
+              return (
+                <button
+                  key={cam.id}
+                  type="button"
+                  data-testid={`cam-location-${cam.id}`}
+                  onClick={() => handlePickCameraLocation(cam)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    isSelected
+                      ? 'border-[#B5570B] bg-[#14213D] text-white shadow-xs'
+                      : 'border-[#D8D1C3] bg-[#EDE7DA] text-[#3E4A5C] hover:border-[#B5570B]'
+                  }`}
+                >
+                  {cam.location_type === 'gate'
+                    ? t('gateMode')
+                    : `${cam.device_name} (${cam.classrooms?.room_number || cam.location_type})`}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1077,7 +1082,11 @@ export function OperatorPortalClient({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowUnknownModal(false)}
+                  onClick={() => {
+                    setShowUnknownModal(false);
+                    debouncerRef.current.reset();
+                    setAutoScan(true);
+                  }}
                   className="buc-btn-secondary px-3.5 py-2.5 text-xs"
                 >
                   {t('opUnknownDismiss')}
@@ -1154,15 +1163,30 @@ export function OperatorPortalClient({
                 </div>
               </div>
 
-              {!lastOutcome.access_granted && lastOutcome.student && (
-                <button
-                  type="button"
-                  onClick={handleOperatorFileDispute}
-                  className="rounded-xl border border-[#991B1B] bg-white px-3.5 py-2 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
-                >
-                  {t('reportDispute')}
-                </button>
-              )}
+              <div className="flex flex-wrap gap-2">
+                {!autoScan && !showRegister && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      debouncerRef.current.reset();
+                      setLiveWatchMsg(null);
+                      setAutoScan(true);
+                    }}
+                    className="buc-btn-secondary px-3.5 py-2 text-xs"
+                  >
+                    {t('opAutoDetectResume')}
+                  </button>
+                )}
+                {!lastOutcome.access_granted && lastOutcome.student && (
+                  <button
+                    type="button"
+                    onClick={handleOperatorFileDispute}
+                    className="rounded-xl border border-[#991B1B] bg-white px-3.5 py-2 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
+                  >
+                    {t('reportDispute')}
+                  </button>
+                )}
+              </div>
             </div>
           </section>
         )}
@@ -1460,9 +1484,14 @@ export function OperatorPortalClient({
                   className="absolute inset-0 h-full w-full cursor-crosshair"
                 />
                 <canvas ref={frameCanvasRef} className="hidden" />
-                <div className="absolute right-3 bottom-3 left-3 flex items-center justify-between rounded-lg bg-[#14213D]/80 px-3 py-1.5 text-xs text-[#FFFDF8]">
-                  <span>{t(cameraStatusKey)}</span>
-                  <span className="font-mono" dir="ltr">
+                <div className="absolute right-3 bottom-3 left-3 flex items-center justify-between gap-2 rounded-lg bg-[#14213D]/85 px-3 py-1.5 text-xs text-[#FFFDF8]">
+                  <span className="inline-flex items-center gap-2 truncate">
+                    {autoScan && (
+                      <span className="inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#10B981]" />
+                    )}
+                    {autoScan && liveWatchMsg ? liveWatchMsg : t(cameraStatusKey)}
+                  </span>
+                  <span className="shrink-0 font-mono" dir="ltr">
                     {bodyTrackMode ? 'YOLO11n + ByteTrack' : 'Face-Direct'}
                   </span>
                 </div>

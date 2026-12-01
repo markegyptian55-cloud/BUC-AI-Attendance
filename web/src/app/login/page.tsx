@@ -44,6 +44,25 @@ const ROLE_ICONS: Record<CampusRole, React.ReactNode> = {
   admin: <ShieldCheck className="h-5 w-5" />,
 };
 
+const ROLE_INACTIVE_TINTS: Record<CampusRole, { icon: string; tag: string }> = {
+  student: {
+    icon: 'bg-[#EDE7DA] text-[#14213D] dark:bg-[#2A1D12] dark:text-[#F29B4A]',
+    tag: 'bg-[#F7F5EF] text-[#5E6878] dark:bg-[#231910] dark:text-[#FDBA74] dark:border dark:border-[#B5570B]/40',
+  },
+  teacher: {
+    icon: 'bg-[#EDE7DA] text-[#14213D] dark:bg-[#13263B] dark:text-[#7DD3FC]',
+    tag: 'bg-[#F7F5EF] text-[#5E6878] dark:bg-[#102133] dark:text-[#93C5FD] dark:border dark:border-[#38BDF8]/30',
+  },
+  operator: {
+    icon: 'bg-[#EDE7DA] text-[#14213D] dark:bg-[#0E2922] dark:text-[#6EE7B7]',
+    tag: 'bg-[#F7F5EF] text-[#5E6878] dark:bg-[#0D241E] dark:text-[#6EE7B7] dark:border dark:border-[#10B981]/30',
+  },
+  admin: {
+    icon: 'bg-[#EDE7DA] text-[#14213D] dark:bg-[#2B1B24] dark:text-[#F9A8D4]',
+    tag: 'bg-[#F7F5EF] text-[#5E6878] dark:bg-[#261621] dark:text-[#FBCFE8] dark:border dark:border-[#EC4899]/30',
+  },
+};
+
 export default function LoginPage() {
   const router = useRouter();
   const { lang, toggleLang, t } = useLang();
@@ -306,21 +325,21 @@ export default function LoginPage() {
                   onClick={() => handleSelectRole(item.id)}
                   className={`flex flex-col justify-between rounded-2xl border p-4 text-start transition ${
                     active
-                      ? 'border-2 border-[#B5570B] bg-[#FFFDF8] shadow-sm ring-2 ring-[#F29B4A]/30'
-                      : 'border-[#E4DFD3] bg-[#FFFDF8]/80 hover:border-[#D8D1C3] hover:bg-[#FFFDF8]'
+                      ? 'buc-role-card-active border-2 border-[#B5570B] bg-[#FFFDF8] shadow-sm ring-2 ring-[#F29B4A]/30'
+                      : 'buc-role-card-inactive border-[#E4DFD3] bg-[#FFFDF8]/80 hover:border-[#D8D1C3] hover:bg-[#FFFDF8]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div
                       className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                        active ? 'bg-[#B5570B] text-white' : 'bg-[#EDE7DA] text-[#14213D]'
+                        active ? 'bg-[#B5570B] text-white' : ROLE_INACTIVE_TINTS[item.id].icon
                       }`}
                     >
                       {ROLE_ICONS[item.id]}
                     </div>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        active ? 'bg-[#FFF3E6] text-[#994606]' : 'bg-[#F7F5EF] text-[#5E6878]'
+                        active ? 'bg-[#FFF3E6] text-[#994606]' : ROLE_INACTIVE_TINTS[item.id].tag
                       }`}
                     >
                       {copy.shortTag}
@@ -527,7 +546,7 @@ export default function LoginPage() {
             {loginConfig.demoSandboxEnabled && (
               <div
                 data-testid="sandbox-demo-box"
-                className="mt-5 rounded-xl border border-dashed border-[#B5570B]/60 bg-[#FFF8EE] p-3.5"
+                className="mt-5 rounded-xl border border-dashed border-[#B5570B]/60 bg-[#FFF8EE] p-3.5 dark:border-[#F29B4A]/45 dark:bg-[#1B1611]"
               >
                 <div className="flex items-center gap-2 text-xs font-bold text-[#994606]">
                   <FlaskConical className="h-4 w-4 shrink-0" />

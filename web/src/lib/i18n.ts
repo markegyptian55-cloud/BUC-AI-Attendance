@@ -421,8 +421,8 @@ const enDict = {
   submitProvisional: 'Grant 24h Entry & Notify Admin',
   opScanEntryBtn: 'Scan Entry Now',
   opScanExitBtn: 'Scan Exit Now',
-  opAutoScanOn: 'Auto-Scan: ON',
-  opAutoScanOff: 'Auto-Scan: OFF',
+  opAutoScanOn: 'Live Auto-Detect: ON',
+  opAutoScanOff: 'Live Auto-Detect: PAUSED',
   opBodyTrackBtn: 'Body Line Tracker (+10 MB)',
   opUploadFrameBtn: 'Upload Test Frame',
   opLineTip: 'Tip: Click anywhere vertically on the video preview to move the virtual entry/exit crossing threshold line.',
@@ -537,6 +537,9 @@ const enDict = {
   camHudHoldSteady: 'Align your face inside the oval...',
   themeDarkLabel: 'Dark Mode',
   themeLightLabel: 'Light Mode',
+  opChooseLocationLabel: 'Camera Location:',
+  opAutoWatchIdle: 'Auto-Detect Active — Step in front of camera...',
+  opAutoDetectResume: 'Resume Auto-Detect',
 } as const;
 
 export type TranslationKey = keyof typeof enDict;
@@ -767,8 +770,8 @@ const arDict: Record<TranslationKey, string> = {
   submitProvisional: 'منح دخول مؤقت 24 ساعة وإشعار الإدارة',
   opScanEntryBtn: 'فحص دخول الآن',
   opScanExitBtn: 'فحص خروج الآن',
-  opAutoScanOn: 'المسح التلقائي: يعمل',
-  opAutoScanOff: 'المسح التلقائي: متوقف',
+  opAutoScanOn: 'الكشف التلقائي: نشط',
+  opAutoScanOff: 'الكشف التلقائي: متوقف مؤقتًا',
   opBodyTrackBtn: 'متتبع خط العبور للجسم',
   opUploadFrameBtn: 'رفع صورة للاختبار',
   opLineTip: 'تلميح: اضغط رأسيًا في أي مكان على شاشة الفيديو لتحريك خط العبور الوهمي بين الدخول والخروج.',
@@ -883,6 +886,9 @@ const arDict: Record<TranslationKey, string> = {
   camHudHoldSteady: 'ضع وجهك داخل الإطار البيضاوي واتبع السهم...',
   themeDarkLabel: 'الوضع الليلي',
   themeLightLabel: 'الوضع النهاري',
+  opChooseLocationLabel: 'موقع الكاميرا:',
+  opAutoWatchIdle: 'الكشف التلقائي نشط — قف أمام الكاميرا للتحقق...',
+  opAutoDetectResume: 'استئناف الكشف التلقائي',
 };
 
 export const TRANSLATIONS: Record<Lang, Record<TranslationKey, string>> = {

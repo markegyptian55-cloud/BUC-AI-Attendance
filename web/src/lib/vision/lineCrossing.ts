@@ -91,4 +91,9 @@ export class CrossingDebouncer {
     this.lastEventByTrack.set(key, nowMs);
     return true;
   }
+
+  /** Clear all per-track cooldown timestamps (e.g., camera location switch or manual re-scan). */
+  reset(): void {
+    this.lastEventByTrack.clear();
+  }
 }
