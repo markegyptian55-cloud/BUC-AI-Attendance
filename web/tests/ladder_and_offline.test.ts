@@ -12,6 +12,7 @@ import { buildCsvDocument, sanitizeCsvCell } from '../src/lib/csvExport';
 
 const UNIT_VEC = Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0));
 const OTHER_VEC = Array.from({ length: 512 }, (_, i) => (i === 1 ? 1 : 0));
+const EXPIRED_VEC = Array.from({ length: 512 }, (_, i) => (i === 2 ? 1 : 0));
 
 const SAMPLE_PACK: OperatorOfflinePack = {
   generated_at: '2026-11-28T10:00:00Z',
@@ -64,6 +65,8 @@ const SAMPLE_PACK: OperatorOfflinePack = {
       section_group: 'A',
       enrollment_status: 'approved',
       provisional_until: null,
+      valid_until: '2030-01-01T00:00:00Z',
+      membership_years: 4,
       suspension_reason: null,
       denial_reason: null,
       attendance_points: 100,
@@ -79,15 +82,35 @@ const SAMPLE_PACK: OperatorOfflinePack = {
       section_group: 'A',
       enrollment_status: 'suspended',
       provisional_until: null,
+      valid_until: null,
+      membership_years: null,
       suspension_reason: 'Disciplinary Hold — Contact Dean Office',
       denial_reason: null,
       attendance_points: 68,
       warning_level: 'red',
     },
+    {
+      id: 'stu-exp',
+      university_student_number: '20220099',
+      full_name: 'Expired Graduate',
+      faculty: 'Business',
+      department: 'BI',
+      academic_year: 4,
+      section_group: 'B',
+      enrollment_status: 'approved',
+      provisional_until: null,
+      valid_until: '2025-01-01T00:00:00Z',
+      membership_years: 1,
+      suspension_reason: null,
+      denial_reason: null,
+      attendance_points: 100,
+      warning_level: 'none',
+    },
   ],
   embeddings: [
     { student_id: 'stu-1', pose_label: 'center', is_representative: true, vector: UNIT_VEC },
     { student_id: 'stu-susp', pose_label: 'center', is_representative: true, vector: OTHER_VEC },
+    { student_id: 'stu-exp', pose_label: 'center', is_representative: true, vector: EXPIRED_VEC },
   ],
   enrollments: [{ student_id: 'stu-1', course_id: 'c1', assigned_session_id: 'sess-a' }],
 };
@@ -173,6 +196,17 @@ describe('Offline Encrypted Store, Schedule Ladder & CSV Security', () => {
       minutes_late: 25,
       points_deducted: 4,
     });
+
+    // 6. Approved student whose 1-5 year pass expired -> MEMBERSHIP_EXPIRED blocked
+    const expRes = evaluateOfflineCrossing(SAMPLE_PACK, {
+      cameraId: 'cam-gate',
+      queryEmbedding: EXPIRED_VEC,
+      poseHint: 'center',
+      eventType: 'entry',
+      now: new Date('2026-11-28T10:00:00Z'),
+    });
+    expect(expRes.access_granted).toBe(false);
+    expect(expRes.denial_reason).toContain('MEMBERSHIP_EXPIRED');
   });
 
   it('neutralizes formula injection in CSV exports', () => {

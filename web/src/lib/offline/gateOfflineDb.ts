@@ -18,6 +18,8 @@ export interface OfflineStudent {
   section_group: string;
   enrollment_status: string;
   provisional_until: string | null;
+  valid_until?: string | null;
+  membership_years?: number | null;
   suspension_reason: string | null;
   denial_reason: string | null;
   attendance_points: number;
@@ -45,9 +47,14 @@ export interface OfflineSession {
   course_id: string;
   course_code: string;
   course_name: string;
+  course_name_ar?: string | null;
   classroom_id: string;
   room_number: string;
   section_label: string;
+  lecturer_display_name?: string | null;
+  lecturer_display_name_ar?: string | null;
+  schedule_days_en?: string | null;
+  schedule_days_ar?: string | null;
   scheduled_start: string;
   scheduled_end: string;
   early_entry_minutes: number;
@@ -61,12 +68,14 @@ export interface OfflineEnrollment {
   student_id: string;
   course_id: string;
   assigned_session_id: string | null;
+  seat_number?: number | null;
 }
 
 export interface OfflineCourse {
   id: string;
   course_code: string;
   course_name: string;
+  course_name_ar?: string | null;
 }
 
 export interface OperatorOfflinePack {
@@ -233,6 +242,20 @@ export function evaluateOfflineCrossing(
       recognition_status: recStatus,
       similarity,
       denial_reason: 'PROVISIONAL_EXPIRED: 24-hour temporary pass expired.',
+      student,
+      session: null,
+    };
+  }
+  if (
+    student.enrollment_status === 'approved' &&
+    student.valid_until &&
+    now.getTime() > new Date(student.valid_until).getTime()
+  ) {
+    return {
+      access_granted: false,
+      recognition_status: recStatus,
+      similarity,
+      denial_reason: `MEMBERSHIP_EXPIRED: Campus validity expired on ${student.valid_until.slice(0, 10)}. Contact Administration to renew.`,
       student,
       session: null,
     };

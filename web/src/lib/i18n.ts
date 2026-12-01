@@ -475,6 +475,50 @@ const enDict = {
   admColAction: 'Action',
   admColEntity: 'Entity',
   admColDetails: 'Details',
+  admValidityYearsLabel: 'Pass Validity:',
+  admValidityYearUnit: 'Year',
+  admValidityYearsUnit: 'Years',
+  admValidUntilPrefix: 'Valid Until:',
+  admExpiredBadge: 'EXPIRED',
+  admRenewBtn: 'Renew Validity',
+
+  // v2.5 Camera Controls, Unknown Face Friendly Flow & Provisioned Account Card
+  opCamFront: 'Front Camera',
+  opCamRear: 'Rear Camera',
+  opCamSelectLabel: 'Camera Device',
+  opCamMirrorPreview: 'Mirror Preview',
+  opCamUnflipToggle: 'Normalize Un-Flipped Capture',
+  opCamUnflipHint: 'Captures true rear-camera perspective (un-mirrored for ArcFace matching & Admin audit).',
+  opUnknownTitle: 'Face Not Recognized Yet',
+  opUnknownBody: 'No matching student profile was found at this scanner. Want to register this person now via Front Camera (3 quick poses) and issue a 24h campus pass?',
+  opUnknownStartReg: 'Register New Student (Front Camera)',
+  opUnknownDismiss: 'Dismiss & Rescan',
+  opCredCardTitle: 'Confirmed Student Portal Account Created',
+  opCredCardSubtitle: 'The student can log in immediately using these BUC credentials, and temporary gate access is active for 24h:',
+  opCredEmailLabel: 'University Email',
+  opCredPassLabel: 'Temporary Password',
+  opCredCopyBtn: 'Copy Credentials',
+  opCredCopied: 'Copied to clipboard!',
+  opCredTestGateBtn: 'Ready! Test Gate Recognition Now',
+  opRoomActiveLecture: 'Active Room Lecture:',
+  opRoomDoctor: 'Lecturer:',
+  opRoomSeats: 'Seats:',
+  opGateScopeDesc: 'Main Campus Gate verifies valid approved passes, active 24h provisional passes, and expiry dates.',
+
+  // v2.5 Student BUC Academic Catalog & Smart 60-Seat Scheduler
+  stuCatalogTitle: 'BUC Academic Catalog & Smart 60-Seat Scheduler',
+  stuCatalogSubtitle: 'Select your Faculty, Major, Academic Level, and preferred Doctor lecture time slot.',
+  stuSelectFaculty: 'Faculty / School',
+  stuSelectMajor: 'Major / Department',
+  stuSelectYear: 'Academic Level',
+  stuCatalogCoursesCount: 'courses available in this curriculum',
+  stuChooseSectionTitle: 'Available Lecture Sections',
+  stuSectionFullBadge: 'FULL (60/60)',
+  stuAltSectionHint: 'Section A (10:00 AM) is FULL 60/60 — 2:00 PM alternate section is open!',
+  stuRemainingSeats: 'seats left',
+  stuSeatNumberBadge: 'Seat #',
+  stuPassValidityPrefix: 'Campus Pass Validity:',
+  stuAutoReroutedNotice: 'Section A was full (60/60), so you were automatically assigned to an open alternate time slot.',
 } as const;
 
 export type TranslationKey = keyof typeof enDict;
@@ -759,6 +803,50 @@ const arDict: Record<TranslationKey, string> = {
   admColAction: 'الإجراء',
   admColEntity: 'الجدول / الكيان',
   admColDetails: 'التفاصيل',
+  admValidityYearsLabel: 'مدة صلاحية الكارنيه:',
+  admValidityYearUnit: 'سنة',
+  admValidityYearsUnit: 'سنوات',
+  admValidUntilPrefix: 'ساري حتى:',
+  admExpiredBadge: 'منتهي الصلاحية',
+  admRenewBtn: 'تحديث الصلاحية',
+
+  // v2.5 Camera Controls, Unknown Face Friendly Flow & Provisioned Account Card
+  opCamFront: 'الكاميرا الأمامية',
+  opCamRear: 'الكاميرا الخلفية',
+  opCamSelectLabel: 'جهاز الكاميرا',
+  opCamMirrorPreview: 'معاينة مرآة للمستخدم',
+  opCamUnflipToggle: 'حفظ الصورة غير معكوسة (وضع الكاميرا الخلفية)',
+  opCamUnflipHint: 'تلتقط الكاميرا الأمامية وجه الطالب بالوضع الطبيعي الحقيقي غير المعكوس لمطابقة ArcFace ومراجعة الإدارة.',
+  opUnknownTitle: 'وجه غير مسجل بعد',
+  opUnknownBody: 'لم يتم العثور على بصمة وجه مطابقة لهذا الشخص. هل تود تسجيله الآن كطالب جديد بالكاميرا الأمامية (3 زوايا سريعة) وإصدار تصريح دخول 24 ساعة؟',
+  opUnknownStartReg: 'تسجيل طالب جديد الآن',
+  opUnknownDismiss: 'إغلاق وإعادة المسح',
+  opCredCardTitle: 'تم إنشاء حساب بوابة الطالب الجامعي بنجاح',
+  opCredCardSubtitle: 'يمكن للطالب تسجيل الدخول فورًا عبر هذه البيانات المفعلة، كما تم تفعيل تصريح الدخول المؤقت لمدة 24 ساعة:',
+  opCredEmailLabel: 'البريد الجامعي الرسمي',
+  opCredPassLabel: 'كلمة المرور المؤقتة',
+  opCredCopyBtn: 'نسخ البيانات',
+  opCredCopied: 'تم النسخ!',
+  opCredTestGateBtn: 'تم! اختبر التعرف عند البوابة الآن',
+  opRoomActiveLecture: 'المحاضرة النشطة بالقاعة:',
+  opRoomDoctor: 'أستاذ المادة:',
+  opRoomSeats: 'المقاعد:',
+  opGateScopeDesc: 'بوابة الجامعة الرئيسية تفحص اعتماد الطالب وسريان تصريح 24 ساعة وتاريخ انتهاء الصلاحية السنوية.',
+
+  // v2.5 Student BUC Academic Catalog & Smart 60-Seat Scheduler
+  stuCatalogTitle: 'دليل كليات جامعة بدر والمنظم الذكي (60 مقعدًا)',
+  stuCatalogSubtitle: 'اختر الكلية والتخصص والفرقة الدراسية ثم اختر الموعد والدكتور المناسب.',
+  stuSelectFaculty: 'الكلية',
+  stuSelectMajor: 'التخصص / القسم',
+  stuSelectYear: 'الفرقة الدراسية',
+  stuCatalogCoursesCount: 'مقررات متاحة لهذا المستوى',
+  stuChooseSectionTitle: 'مواعيد وأقسام المحاضرات المتاحة',
+  stuSectionFullBadge: 'مكتمل (60/60)',
+  stuAltSectionHint: 'مجموعة 10:00 ص مكتملة (60/60) — الموعد البديل 2:00 م متاح للتسجيل!',
+  stuRemainingSeats: 'مقعدًا متبقيًا',
+  stuSeatNumberBadge: 'مقعد رقم',
+  stuPassValidityPrefix: 'صلاحية بطاقة الحرم:',
+  stuAutoReroutedNotice: 'المجموعة الأولى كانت مكتملة 60/60، لذا تم تسجيلك تلقائيًا في الموعد البديل المتاح.',
 };
 
 export const TRANSLATIONS: Record<Lang, Record<TranslationKey, string>> = {
@@ -841,6 +929,10 @@ export function getSystemReasonLabel(reason: string | null, lang: Lang): string 
     return `تم رفض التسجيل المؤقت من الإدارة: ${trimmed.replace(/^REGISTRATION_REJECTED:\s*/, '')}`;
   }
   if (trimmed.startsWith('PROVISIONAL_EXPIRED:')) return 'انتهت صلاحية التصريح المؤقت لمدة 24 ساعة بانتظار اعتماد الإدارة.';
+  if (trimmed.startsWith('MEMBERSHIP_EXPIRED:')) {
+    return `انتهت مدة صلاحية البطاقة الجامعية: ${trimmed.replace(/^MEMBERSHIP_EXPIRED:\s*/, '')}`;
+  }
+  if (trimmed.startsWith('ROOM_FULL:')) return 'القاعة وصلت للحد الأقصى للسعة (60/60). راجع الموعد البديل.';
   if (trimmed.startsWith('PENDING_APPROVAL:')) return 'طلب التسجيل قيد المراجعة الإدارية ولم يُعتمد بعد.';
   if (trimmed.startsWith('LOW_CONFIDENCE_FLAGGED:')) return 'نسبة تطابق منخفضة: تم تعليق الحالة للمراجعة اليدوية.';
   if (trimmed.startsWith('NO_ACTIVE_SESSION:')) return 'لا توجد محاضرة مفتوحة حاليًا في هذه القاعة (تفتح قبل الموعد بـ 15 دقيقة).';

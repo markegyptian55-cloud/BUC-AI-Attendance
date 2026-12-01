@@ -55,6 +55,11 @@ export function FaceEnrollCamera({
   const [cameraReady, setCameraReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  const [mirrorPreview, setMirrorPreview] = useState(true);
+  const [unflipCapture, setUnflipCapture] = useState(false);
 
   const nextPoseIndex = captured.length;
   const targetPose =
@@ -81,9 +86,14 @@ export function FaceEnrollCamera({
   useEffect(() => {
     let active = true;
     async function startCamera() {
+      stopStream();
+      setCameraReady(false);
       try {
+        const videoConstraint: MediaTrackConstraints = selectedDeviceId
+          ? { deviceId: { exact: selectedDeviceId }, width: { ideal: 640 }, height: { ideal: 480 } }
+          : { facingMode, width: { ideal: 640 }, height: { ideal: 480 } };
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          video: videoConstraint,
           audio: false,
         });
         if (!active) {
@@ -91,6 +101,12 @@ export function FaceEnrollCamera({
           return;
         }
         streamRef.current = stream;
+        if (navigator.mediaDevices.enumerateDevices) {
+          const devs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+          if (active) {
+            setVideoDevices(devs.filter((d) => d.kind === 'videoinput'));
+          }
+        }
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => undefined);
@@ -108,7 +124,7 @@ export function FaceEnrollCamera({
       active = false;
       stopStream();
     };
-  }, [stopStream]);
+  }, [facingMode, selectedDeviceId, stopStream]);
 
   const processFramePixels = useCallback(
     async (
@@ -212,7 +228,14 @@ export function FaceEnrollCamera({
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Canvas 2D context unavailable.');
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (unflipCapture) {
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+      }
       ctx.drawImage(video, 0, 0, w, h);
+      ctx.restore();
       const imageData = ctx.getImageData(0, 0, w, h);
       await processFramePixels(imageData.data, w, h, canvas, strictPoseMatch);
     } catch (err) {
@@ -304,13 +327,84 @@ export function FaceEnrollCamera({
         </div>
       )}
 
+      {/* Camera Orientation & Hardware Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedDeviceId('');
+              setFacingMode('user');
+              setMirrorPreview(true);
+            }}
+            className={`rounded-lg px-2.5 py-1 font-semibold ${
+              facingMode === 'user' && !selectedDeviceId
+                ? 'bg-[#14213D] text-white'
+                : 'bg-[#FFFDF8] text-[#3E4A5C] border border-[#D8D1C3]'
+            }`}
+          >
+            {t('opCamFront')}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedDeviceId('');
+              setFacingMode('environment');
+              setMirrorPreview(false);
+            }}
+            className={`rounded-lg px-2.5 py-1 font-semibold ${
+              facingMode === 'environment' && !selectedDeviceId
+                ? 'bg-[#14213D] text-white'
+                : 'bg-[#FFFDF8] text-[#3E4A5C] border border-[#D8D1C3]'
+            }`}
+          >
+            {t('opCamRear')}
+          </button>
+          {videoDevices.length > 1 && (
+            <select
+              aria-label={t('opCamSelectLabel')}
+              value={selectedDeviceId}
+              onChange={(e) => setSelectedDeviceId(e.target.value)}
+              className="rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-2 py-1 text-xs text-[#14213D]"
+            >
+              <option value="">{t('opCamSelectLabel')}</option>
+              {videoDevices.map((d, idx) => (
+                <option key={d.deviceId || idx} value={d.deviceId}>
+                  {d.label || `Camera ${idx + 1}`}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#3E4A5C]">
+          <label className="inline-flex cursor-pointer items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={mirrorPreview}
+              onChange={(e) => setMirrorPreview(e.target.checked)}
+              className="accent-[#B5570B]"
+            />
+            {t('opCamMirrorPreview')}
+          </label>
+          <label className="inline-flex cursor-pointer items-center gap-1.5" title={t('opCamUnflipHint')}>
+            <input
+              type="checkbox"
+              checked={unflipCapture}
+              onChange={(e) => setUnflipCapture(e.target.checked)}
+              className="accent-[#B5570B]"
+            />
+            {t('opCamUnflipToggle')}
+          </label>
+        </div>
+      </div>
+
       <div className="relative overflow-hidden rounded-2xl border border-[#D8D1C3] bg-[#14213D]">
         <video
           ref={videoRef}
           autoPlay
           playsInline
           muted
-          className="aspect-video w-full object-cover"
+          className={`aspect-video w-full object-cover ${mirrorPreview ? '-scale-x-100' : ''}`}
         />
         <canvas ref={canvasRef} className="hidden" />
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">

@@ -11,7 +11,7 @@ export default async function OperatorPage() {
     supabase.from('courses').select('*').order('course_code'),
     supabase
       .from('class_sessions')
-      .select('*, courses(course_code, course_name), classrooms(room_number)')
+      .select('*, courses(course_code, course_name, course_name_ar), classrooms(room_number)')
       .in('status', ['scheduled', 'active'])
       .order('scheduled_start'),
   ]);

@@ -390,7 +390,11 @@ export type Database = {
           enrolled_seat_count: number
           id: string
           late_grace_minutes: number
+          lecturer_display_name: string
+          lecturer_display_name_ar: string
           max_capacity: number
+          schedule_days_ar: string
+          schedule_days_en: string
           scheduled_end: string
           scheduled_start: string
           section_label: string
@@ -406,7 +410,11 @@ export type Database = {
           enrolled_seat_count?: number
           id?: string
           late_grace_minutes?: number
+          lecturer_display_name?: string
+          lecturer_display_name_ar?: string
           max_capacity?: number
+          schedule_days_ar?: string
+          schedule_days_en?: string
           scheduled_end: string
           scheduled_start: string
           section_label?: string
@@ -422,7 +430,11 @@ export type Database = {
           enrolled_seat_count?: number
           id?: string
           late_grace_minutes?: number
+          lecturer_display_name?: string
+          lecturer_display_name_ar?: string
           max_capacity?: number
+          schedule_days_ar?: string
+          schedule_days_en?: string
           scheduled_end?: string
           scheduled_start?: string
           section_label?: string
@@ -485,6 +497,7 @@ export type Database = {
           course_id: string
           created_at: string
           id: string
+          seat_number: number | null
           status: string
           student_id: string
         }
@@ -494,6 +507,7 @@ export type Database = {
           course_id: string
           created_at?: string
           id?: string
+          seat_number?: number | null
           status?: string
           student_id: string
         }
@@ -503,6 +517,7 @@ export type Database = {
           course_id?: string
           created_at?: string
           id?: string
+          seat_number?: number | null
           status?: string
           student_id?: string
         }
@@ -536,29 +551,56 @@ export type Database = {
           academic_year: number
           course_code: string
           course_name: string
+          course_name_ar: string | null
           created_at: string
+          credit_hours: number
           department: string
+          faculty_id: string | null
           id: string
+          major_id: string | null
         }
         Insert: {
           academic_term?: string
           academic_year?: number
           course_code: string
           course_name: string
+          course_name_ar?: string | null
           created_at?: string
+          credit_hours?: number
           department?: string
+          faculty_id?: string | null
           id?: string
+          major_id?: string | null
         }
         Update: {
           academic_term?: string
           academic_year?: number
           course_code?: string
           course_name?: string
+          course_name_ar?: string | null
           created_at?: string
+          credit_hours?: number
           department?: string
+          faculty_id?: string | null
           id?: string
+          major_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "courses_faculty_id_fkey"
+            columns: ["faculty_id"]
+            isOneToOne: false
+            referencedRelation: "faculties"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "courses_major_id_fkey"
+            columns: ["major_id"]
+            isOneToOne: false
+            referencedRelation: "majors"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       face_embeddings: {
         Row: {
@@ -728,6 +770,71 @@ export type Database = {
           },
         ]
       }
+      faculties: {
+        Row: {
+          code: string
+          created_at: string
+          duration_years: number
+          id: string
+          name_ar: string
+          name_en: string
+          total_credits: number
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          duration_years?: number
+          id?: string
+          name_ar: string
+          name_en: string
+          total_credits?: number
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          duration_years?: number
+          id?: string
+          name_ar?: string
+          name_en?: string
+          total_credits?: number
+        }
+        Relationships: []
+      }
+      majors: {
+        Row: {
+          code: string
+          created_at: string
+          faculty_id: string
+          id: string
+          name_ar: string
+          name_en: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          faculty_id: string
+          id?: string
+          name_ar: string
+          name_en: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          faculty_id?: string
+          id?: string
+          name_ar?: string
+          name_en?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "majors_faculty_id_fkey"
+            columns: ["faculty_id"]
+            isOneToOne: false
+            referencedRelation: "faculties"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -770,12 +877,15 @@ export type Database = {
           faculty: string
           full_name: string
           id: string
+          membership_years: number | null
           profile_id: string | null
           provisional_until: string | null
           section_group: string
           suspension_reason: string | null
           university_student_number: string
           updated_at: string
+          valid_from: string | null
+          valid_until: string | null
           warning_level: string
         }
         Insert: {
@@ -789,12 +899,15 @@ export type Database = {
           faculty?: string
           full_name: string
           id?: string
+          membership_years?: number | null
           profile_id?: string | null
           provisional_until?: string | null
           section_group?: string
           suspension_reason?: string | null
           university_student_number: string
           updated_at?: string
+          valid_from?: string | null
+          valid_until?: string | null
           warning_level?: string
         }
         Update: {
@@ -808,12 +921,15 @@ export type Database = {
           faculty?: string
           full_name?: string
           id?: string
+          membership_years?: number | null
           profile_id?: string | null
           provisional_until?: string | null
           section_group?: string
           suspension_reason?: string | null
           university_student_number?: string
           updated_at?: string
+          valid_from?: string | null
+          valid_until?: string | null
           warning_level?: string
         }
         Relationships: [
@@ -871,11 +987,20 @@ export type Database = {
     }
     Functions: {
       admin_review_enrollment: {
-        Args: { p_decision: string; p_enrollment_id: string; p_reason?: string }
+        Args: {
+          p_decision: string
+          p_enrollment_id: string
+          p_reason?: string
+          p_validity_years?: number
+        }
         Returns: Json
       }
       admin_set_student_suspension: {
         Args: { p_reason?: string; p_student_id: string; p_suspended: boolean }
+        Returns: Json
+      }
+      admin_set_student_validity: {
+        Args: { p_student_id: string; p_validity_years?: number }
         Returns: Json
       }
       delete_student_biometrics: {

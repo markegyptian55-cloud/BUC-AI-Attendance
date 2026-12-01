@@ -25,13 +25,15 @@ import {
 import type { Database } from '@/types/supabase';
 
 type StudentRow = Database['public']['Tables']['students']['Row'];
+type FacultyRow = Database['public']['Tables']['faculties']['Row'];
+type MajorRow = Database['public']['Tables']['majors']['Row'];
 type CourseRow = Database['public']['Tables']['courses']['Row'];
 type SessionRow = Database['public']['Tables']['class_sessions']['Row'] & {
-  courses?: Pick<CourseRow, 'course_code' | 'course_name'> | null;
+  courses?: Pick<CourseRow, 'course_code' | 'course_name' | 'course_name_ar'> | null;
   classrooms?: { room_number: string; building: string } | null;
 };
 type EnrollmentRow = Database['public']['Tables']['course_enrollments']['Row'] & {
-  courses?: Pick<CourseRow, 'course_code' | 'course_name'> | null;
+  courses?: Pick<CourseRow, 'course_code' | 'course_name' | 'course_name_ar'> | null;
   class_sessions?: {
     section_label: string;
     scheduled_start: string;
@@ -42,7 +44,7 @@ type AttendanceRow = Database['public']['Tables']['attendance_records']['Row'] &
   class_sessions?: {
     section_label: string;
     scheduled_start: string;
-    courses?: { course_code: string; course_name: string } | null;
+    courses?: { course_code: string; course_name: string; course_name_ar?: string | null } | null;
   } | null;
 };
 type DisputeRow = Database['public']['Tables']['access_disputes']['Row'];
@@ -52,6 +54,8 @@ export function StudentPortalClient({
   userName,
   role,
   initialStudent,
+  faculties = [],
+  majors = [],
   courses,
   sessions: initialSessions,
   initialEnrollments,
@@ -62,6 +66,8 @@ export function StudentPortalClient({
   userName: string;
   role: Database['public']['Enums']['user_role'];
   initialStudent: StudentRow | null;
+  faculties?: FacultyRow[];
+  majors?: MajorRow[];
   courses: CourseRow[];
   sessions: SessionRow[];
   initialEnrollments: EnrollmentRow[];
@@ -74,20 +80,50 @@ export function StudentPortalClient({
   const [sessions, setSessions] = useState<SessionRow[]>(initialSessions);
   const [enrollments, setEnrollments] = useState<EnrollmentRow[]>(initialEnrollments);
   const [disputes, setDisputes] = useState<DisputeRow[]>(initialDisputes);
-  const [selectedCourseId, setSelectedCourseId] = useState<string>(courses[0]?.id ?? '');
+
+  const defaultFaculty = faculties.find((f) => f.code === 'BUS') ?? faculties[0] ?? null;
+  const [selectedFacultyId, setSelectedFacultyId] = useState<string>(defaultFaculty?.id ?? '');
+  const facultyMajors = majors.filter((m) => !selectedFacultyId || m.faculty_id === selectedFacultyId);
+  const defaultMajor =
+    facultyMajors.find((m) => m.code === 'BIS') ?? facultyMajors[0] ?? majors[0] ?? null;
+  const [selectedMajorId, setSelectedMajorId] = useState<string>(defaultMajor?.id ?? '');
+  const [selectedYearFilter, setSelectedYearFilter] = useState<number>(
+    initialStudent?.academic_year ?? 2
+  );
+
+  const visibleCourses = courses.filter((c) => {
+    const matchMajor = !selectedMajorId || c.major_id === selectedMajorId;
+    const matchFaculty = !selectedFacultyId || c.faculty_id === selectedFacultyId;
+    const matchYear = c.academic_year === selectedYearFilter;
+    if (matchMajor && matchYear) return true;
+    if (matchMajor && !courses.some((x) => x.major_id === selectedMajorId && x.academic_year === selectedYearFilter)) {
+      return true;
+    }
+    if (!selectedMajorId && matchFaculty) return true;
+    return false;
+  });
+  const catalogCourses = visibleCourses.length > 0 ? visibleCourses : courses;
+
+  const [selectedCourseId, setSelectedCourseId] = useState<string>(catalogCourses[0]?.id ?? courses[0]?.id ?? '');
+  const activeCourseId = catalogCourses.some((c) => c.id === selectedCourseId)
+    ? selectedCourseId
+    : catalogCourses[0]?.id ?? '';
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [enrollMsg, setEnrollMsg] = useState<{ tone: 'success' | 'warning' | 'danger'; text: string } | null>(null);
   const [disputeSessionId, setDisputeSessionId] = useState<string>('');
   const [disputeReason, setDisputeReason] = useState('');
   const [disputeSystemReason, setDisputeSystemReason] = useState('section_full_or_schedule_conflict');
   const [busy, setBusy] = useState(false);
+  const [renderNowMs] = useState(() => Date.now());
 
   const [uniNumber, setUniNumber] = useState('');
   const [fullName, setFullName] = useState(userName);
-  const [department, setDepartment] = useState('Business Informatics');
+  const [department, setDepartment] = useState('Business Information Systems (BIS)');
   const [year, setYear] = useState(3);
 
-  const courseSessions = sessions.filter((s) => s.course_id === selectedCourseId);
+  const courseSessions = sessions.filter((s) => s.course_id === activeCourseId);
+  const selectedFacultyObj = faculties.find((f) => f.id === selectedFacultyId) ?? defaultFaculty;
+  const maxYearForFaculty = selectedFacultyObj?.duration_years ?? 4;
 
   async function handleLinkStudentProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -120,13 +156,13 @@ export function StudentPortalClient({
   }
 
   async function handleSmartEnroll() {
-    if (!student || !selectedCourseId) return;
+    if (!student || !activeCourseId) return;
     setBusy(true);
     setEnrollMsg(null);
     try {
       const { data, error } = await supabase.rpc('student_enroll_course_smart', {
         p_student_id: student.id,
-        p_course_id: selectedCourseId,
+        p_course_id: activeCourseId,
         p_preferred_session_id: selectedSessionId || undefined,
       });
       if (error) throw error;
@@ -134,23 +170,26 @@ export function StudentPortalClient({
       const rerouted = Boolean(res.rerouted_to_alternate);
       const sec = String(res.section_label ?? '');
       const room = String(res.room_number ?? '');
+      const seat = res.seat_number ? ` · ${t('stuSeatNumberBadge')}${res.seat_number}` : '';
 
       setEnrollMsg({
         tone: rerouted ? 'warning' : 'success',
         text: rerouted
-          ? `${t('stuReroutedMsg')} ${sec} (${t('stuRoomPrefix')} ${room})`
-          : `${t('stuEnrolledClean')} ${sec} (${t('stuRoomPrefix')} ${room})`,
+          ? `${t('stuAutoReroutedNotice')} ${sec} (${t('stuRoomPrefix')} ${room}${seat})`
+          : `${t('stuEnrolledClean')} ${sec} (${t('stuRoomPrefix')} ${room}${seat})`,
       });
 
       const [{ data: refreshed }, { data: refreshedSessions }] = await Promise.all([
         supabase
           .from('course_enrollments')
-          .select('*, courses(course_code, course_name), class_sessions(section_label, scheduled_start, classrooms(room_number))')
+          .select(
+            '*, courses(course_code, course_name, course_name_ar), class_sessions(section_label, scheduled_start, classrooms(room_number))'
+          )
           .eq('student_id', student.id)
           .eq('status', 'active'),
         supabase
           .from('class_sessions')
-          .select('*, courses(course_code, course_name), classrooms(room_number, building)')
+          .select('*, courses(course_code, course_name, course_name_ar), classrooms(room_number, building)')
           .in('status', ['scheduled', 'active'])
           .order('scheduled_start'),
       ]);
@@ -273,6 +312,15 @@ export function StudentPortalClient({
                   <StatusBadge tone={toneForEnrollment(student.enrollment_status)}>
                     {getEnrollmentStatusLabel(student.enrollment_status, lang)}
                   </StatusBadge>
+                  {student.valid_until && (
+                    <StatusBadge
+                      tone={new Date(student.valid_until).getTime() < renderNowMs ? 'danger' : 'amber'}
+                    >
+                      {t('stuPassValidityPrefix')}{' '}
+                      <span dir="ltr">{student.valid_until.slice(0, 10)}</span>
+                      {student.membership_years ? ` (${student.membership_years}Y)` : ''}
+                    </StatusBadge>
+                  )}
                   <Link
                     href="/student/enroll"
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#B5570B] hover:underline"
@@ -313,16 +361,21 @@ export function StudentPortalClient({
               </div>
             </section>
 
-            {/* 60-Seat Auto-Allocator */}
+            {/* BUC 16-Faculty Academic Catalog & 60-Seat Auto-Allocator */}
             <section className="buc-card p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="flex items-center gap-2 text-base font-bold text-[#14213D]">
                     <BookOpen className="h-5 w-5 text-[#B5570B]" />
-                    {t('stuCoursesTitle')}
+                    {faculties.length > 0 ? t('stuCatalogTitle') : t('stuCoursesTitle')}
                   </h2>
-                  <p className="text-xs text-[#5E6878]">{t('stuCoursesDesc')}</p>
+                  <p className="text-xs text-[#5E6878]">
+                    {faculties.length > 0 ? t('stuCatalogSubtitle') : t('stuCoursesDesc')}
+                  </p>
                 </div>
+                <span className="rounded-lg bg-[#EDE7DA] px-2.5 py-1 text-xs font-semibold text-[#14213D]">
+                  {catalogCourses.length} {t('stuCatalogCoursesCount')}
+                </span>
               </div>
 
               {enrollMsg && (
@@ -344,18 +397,90 @@ export function StudentPortalClient({
                 </div>
               )}
 
+              {faculties.length > 0 && (
+                <div className="mt-4 grid gap-3 md:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#5E6878]">
+                      {t('stuSelectFaculty')}
+                    </label>
+                    <select
+                      value={selectedFacultyId}
+                      onChange={(e) => {
+                        const nextFacId = e.target.value;
+                        setSelectedFacultyId(nextFacId);
+                        const nextMajors = majors.filter((m) => m.faculty_id === nextFacId);
+                        setSelectedMajorId(nextMajors[0]?.id ?? '');
+                        setSelectedSessionId('');
+                      }}
+                      className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs font-semibold text-[#14213D]"
+                    >
+                      {faculties.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {lang === 'ar' ? f.name_ar : f.name_en} ({f.duration_years}Y)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#5E6878]">
+                      {t('stuSelectMajor')}
+                    </label>
+                    <select
+                      value={selectedMajorId}
+                      onChange={(e) => {
+                        setSelectedMajorId(e.target.value);
+                        setSelectedSessionId('');
+                      }}
+                      className="w-full rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs font-semibold text-[#14213D]"
+                    >
+                      {facultyMajors.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {lang === 'ar' ? m.name_ar : m.name_en}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#5E6878]">
+                      {t('stuSelectYear')}
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Array.from({ length: maxYearForFaculty }, (_, idx) => idx + 1).map((yr) => (
+                        <button
+                          key={yr}
+                          type="button"
+                          onClick={() => {
+                            setSelectedYearFilter(yr);
+                            setSelectedSessionId('');
+                          }}
+                          className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                            selectedYearFilter === yr
+                              ? 'bg-[#14213D] text-white'
+                              : 'border border-[#D8D1C3] bg-[#FFFDF8] text-[#3E4A5C]'
+                          }`}
+                        >
+                          {t('stuYearPrefix')} {yr}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="mt-4 grid gap-3 md:grid-cols-3">
                 <select
-                  value={selectedCourseId}
+                  value={activeCourseId}
                   onChange={(e) => {
                     setSelectedCourseId(e.target.value);
                     setSelectedSessionId('');
                   }}
                   className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3.5 py-2.5 text-sm"
                 >
-                  {courses.map((c) => (
+                  {catalogCourses.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.course_code} — {c.course_name}
+                      {c.course_code} — {lang === 'ar' ? c.course_name_ar || c.course_name : c.course_name}
                     </option>
                   ))}
                 </select>
@@ -368,14 +493,15 @@ export function StudentPortalClient({
                   <option value="">{t('stuAutoSlotOption')}</option>
                   {courseSessions.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.section_label} · {s.classrooms?.room_number} ({s.enrolled_seat_count}/{s.max_capacity} {t('stuSeatsWord')})
+                      {s.section_label} · {s.classrooms?.room_number} ({s.enrolled_seat_count}/{s.max_capacity}{' '}
+                      {t('stuSeatsWord')})
                     </option>
                   ))}
                 </select>
 
                 <button
                   type="button"
-                  disabled={busy || !selectedCourseId}
+                  disabled={busy || !activeCourseId}
                   onClick={handleSmartEnroll}
                   className="buc-btn-primary px-4 py-2.5 text-sm"
                 >
@@ -383,18 +509,77 @@ export function StudentPortalClient({
                 </button>
               </div>
 
+              {courseSessions.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#14213D]">{t('stuChooseSectionTitle')}</p>
+                    {courseSessions.some((s) => s.enrolled_seat_count >= s.max_capacity) && (
+                      <span className="rounded-lg bg-[#FEF3C7] px-2.5 py-1 text-[11px] font-semibold text-[#92400E]">
+                        {t('stuAltSectionHint')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {courseSessions.map((s) => {
+                      const isFull = s.enrolled_seat_count >= s.max_capacity;
+                      const seatsLeft = Math.max(0, s.max_capacity - s.enrolled_seat_count);
+                      const isPicked = selectedSessionId === s.id;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setSelectedSessionId(s.id)}
+                          className={`rounded-xl border p-3.5 text-start text-xs transition ${
+                            isPicked
+                              ? 'border-[#B5570B] bg-[#FFF3E6]'
+                              : isFull
+                              ? 'border-[#FECACA] bg-[#FEF2F2]'
+                              : 'border-[#D8D1C3] bg-[#FFFDF8] hover:border-[#B5570B]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-[#14213D]" dir="ltr">
+                              {s.section_label} · {s.classrooms?.room_number}
+                            </span>
+                            <StatusBadge tone={isFull ? 'danger' : 'success'}>
+                              {isFull ? t('stuSectionFullBadge') : `${seatsLeft} ${t('stuRemainingSeats')}`}
+                            </StatusBadge>
+                          </div>
+                          <p className="mt-1 font-semibold text-[#3E4A5C]">
+                            {lang === 'ar' ? s.lecturer_display_name_ar : s.lecturer_display_name}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#5E6878]">
+                            {lang === 'ar' ? s.schedule_days_ar : s.schedule_days_en}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {enrollments.map((enr) => (
                   <div key={enr.id} className="rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] p-3.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span className="font-mono text-xs font-bold text-[#B5570B]" dir="ltr">
                         {enr.courses?.course_code}
                       </span>
-                      <StatusBadge tone="success">
-                        {enr.class_sessions?.section_label || t('stuAssignedFallback')}
-                      </StatusBadge>
+                      <div className="flex items-center gap-1">
+                        {enr.seat_number && (
+                          <StatusBadge tone="amber">
+                            {t('stuSeatNumberBadge')}
+                            {enr.seat_number}
+                          </StatusBadge>
+                        )}
+                        <StatusBadge tone="success">
+                          {enr.class_sessions?.section_label || t('stuAssignedFallback')}
+                        </StatusBadge>
+                      </div>
                     </div>
-                    <p className="mt-1 text-sm font-semibold text-[#14213D]">{enr.courses?.course_name}</p>
+                    <p className="mt-1 text-sm font-semibold text-[#14213D]">
+                      {lang === 'ar' ? enr.courses?.course_name_ar || enr.courses?.course_name : enr.courses?.course_name}
+                    </p>
                     <p className="mt-1 text-xs text-[#5E6878]">
                       {t('stuRoomPrefix')} {enr.class_sessions?.classrooms?.room_number || t('stuTbd')}
                     </p>

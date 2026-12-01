@@ -6,7 +6,9 @@ import {
   AlertOctagon,
   Camera,
   CheckCircle2,
+  Copy,
   DatabaseBackup,
+  KeyRound,
   Mic,
   RefreshCw,
   ScanLine,
@@ -83,7 +85,7 @@ export function OperatorPortalClient({
   courses: Database['public']['Tables']['courses']['Row'][];
   sessions: Array<
     Database['public']['Tables']['class_sessions']['Row'] & {
-      courses?: { course_code: string; course_name: string } | null;
+      courses?: { course_code: string; course_name: string; course_name_ar?: string | null } | null;
       classrooms?: { room_number: string } | null;
     }
   >;
@@ -109,6 +111,11 @@ export function OperatorPortalClient({
   const [autoScan, setAutoScan] = useState(false);
   const [bodyTrackMode, setBodyTrackMode] = useState(false);
   const [simulateOffline, setSimulateOffline] = useState(false);
+  const [camFacing, setCamFacing] = useState<'user' | 'environment'>('user');
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  const [mirrorPreview, setMirrorPreview] = useState(true);
+  const [unflipCapture, setUnflipCapture] = useState(false);
   const [lineConfig, setLineConfig] = useState<VirtualLineConfig>({
     p1: { x: 0.1, y: 0.52 },
     p2: { x: 0.9, y: 0.52 },
@@ -123,6 +130,7 @@ export function OperatorPortalClient({
   const [lastOutcome, setLastOutcome] = useState<ScanOutcome | null>(null);
   const [recentFeed, setRecentFeed] = useState<ScanOutcome[]>([]);
   const [cameraStatusKey, setCameraStatusKey] = useState<TranslationKey>('opCamInit');
+  const [showUnknownModal, setShowUnknownModal] = useState(false);
 
   // Provisional ID-card registration drawer state
   const [showRegister, setShowRegister] = useState(false);
@@ -136,6 +144,12 @@ export function OperatorPortalClient({
   const [idOcrStatus, setIdOcrStatus] = useState<string | null>(null);
   const [idCardBlob, setIdCardBlob] = useState<Blob | null>(null);
   const [lastEnrolledVec, setLastEnrolledVec] = useState<number[] | null>(null);
+  const [provisionedCreds, setProvisionedCreds] = useState<{
+    email: string;
+    password: string | null;
+    created: boolean;
+  } | null>(null);
+  const [copiedCreds, setCopiedCreds] = useState(false);
   const [regBanner, setRegBanner] = useState<string | null>(null);
   const [regError, setRegError] = useState<string | null>(null);
 
@@ -207,6 +221,39 @@ export function OperatorPortalClient({
     if (firstMatch) selectCameraById(firstMatch.id);
   }
 
+  function drawScannerVideoFrame(
+    video: HTMLVideoElement,
+    canvas: HTMLCanvasElement,
+    shouldUnflip: boolean
+  ): { data: Uint8ClampedArray; width: number; height: number } | null {
+    const width = video.videoWidth || 640;
+    const height = video.videoHeight || 480;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (shouldUnflip) {
+      ctx.translate(width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, 0, 0, width, height);
+    ctx.restore();
+    const img = ctx.getImageData(0, 0, width, height);
+    return { data: img.data, width, height };
+  }
+
+  function triggerUnknownOnboardingIfNeeded(out: ScanOutcome) {
+    if (
+      !out.access_granted &&
+      (out.recognition_status === 'unknown' || out.denial_reason?.startsWith('UNRECOGNIZED_FACE:'))
+    ) {
+      setAutoScan(false);
+      setShowUnknownModal(true);
+    }
+  }
+
   useEffect(() => {
     if (showRegister) {
       if (videoRef.current?.srcObject) {
@@ -220,13 +267,22 @@ export function OperatorPortalClient({
     let stream: MediaStream | null = null;
     async function openScannerCam() {
       try {
+        const videoConstraint: MediaTrackConstraints = selectedDeviceId
+          ? { deviceId: { exact: selectedDeviceId }, width: { ideal: 640 }, height: { ideal: 480 } }
+          : { facingMode: camFacing, width: { ideal: 640 }, height: { ideal: 480 } };
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } },
+          video: videoConstraint,
           audio: false,
         });
         if (cancelled) {
           stream.getTracks().forEach((tr) => tr.stop());
           return;
+        }
+        if (navigator.mediaDevices.enumerateDevices) {
+          const devs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+          if (!cancelled) {
+            setVideoDevices(devs.filter((d) => d.kind === 'videoinput'));
+          }
         }
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
@@ -242,7 +298,7 @@ export function OperatorPortalClient({
       cancelled = true;
       if (stream) stream.getTracks().forEach((tr) => tr.stop());
     };
-  }, [showRegister]);
+  }, [camFacing, selectedDeviceId, showRegister]);
 
   async function submitEmbeddingCrossing(
     embeddingVec: number[],
@@ -293,6 +349,7 @@ export function OperatorPortalClient({
           };
           setLastOutcome(out);
           setRecentFeed((prev) => [out, ...prev.slice(0, 14)]);
+          triggerUnknownOnboardingIfNeeded(out);
           return;
         }
       } catch {
@@ -359,6 +416,7 @@ export function OperatorPortalClient({
     };
     setLastOutcome(out);
     setRecentFeed((prev) => [out, ...prev.slice(0, 14)]);
+    triggerUnknownOnboardingIfNeeded(out);
   }
 
   async function executeCrossingRecognition(
@@ -410,15 +468,10 @@ export function OperatorPortalClient({
       if (video.readyState < 2) return;
       inFlightScanRef.current = true;
       try {
-        const w = video.videoWidth || 640;
-        const h = video.videoHeight || 480;
         const canvas = frameCanvasRef.current || document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.drawImage(video, 0, 0, w, h);
-        const img = ctx.getImageData(0, 0, w, h);
+        const img = drawScannerVideoFrame(video, canvas, unflipCapture);
+        if (!img) return;
+        const { width: w, height: h, data } = img;
 
         const overlay = overlayRef.current;
         if (overlay) {
@@ -437,17 +490,19 @@ export function OperatorPortalClient({
             if (bodyTrackMode) {
               try {
                 await preloadBodyModel();
-                const persons = await detectBodyPersons(img.data, w, h);
+                const persons = await detectBodyPersons(data, w, h);
                 const tracks = trackerRef.current.update(persons);
                 for (const tr of tracks) {
+                  const drawX = mirrorPreview && !unflipCapture ? w - tr.box.x2 : tr.box.x1;
+                  const boxW = tr.box.x2 - tr.box.x1;
                   octx.strokeStyle = '#10B981';
                   octx.lineWidth = 2;
-                  octx.strokeRect(tr.box.x1, tr.box.y1, tr.box.x2 - tr.box.x1, tr.box.y2 - tr.box.y1);
+                  octx.strokeRect(drawX, tr.box.y1, boxW, tr.box.y2 - tr.box.y1);
                   octx.fillStyle = '#14213D';
-                  octx.fillRect(tr.box.x1, tr.box.y1 - 18, 64, 18);
+                  octx.fillRect(drawX, tr.box.y1 - 18, 64, 18);
                   octx.fillStyle = '#FFFDF8';
                   octx.font = '12px monospace';
-                  octx.fillText(`ID:${tr.trackId}`, tr.box.x1 + 4, tr.box.y1 - 5);
+                  octx.fillText(`ID:${tr.trackId}`, drawX + 4, tr.box.y1 - 5);
 
                   const cross = detectLineCrossing(
                     lineConfig,
@@ -455,7 +510,7 @@ export function OperatorPortalClient({
                     { x: tr.center.x / w, y: tr.center.y / h }
                   );
                   if (cross && debouncerRef.current.shouldEmit(`track-${tr.trackId}`, cross, Date.now())) {
-                    await executeCrossingRecognition(img.data, w, h, cross, tr.trackId, tr.box);
+                    await executeCrossingRecognition(data, w, h, cross, tr.trackId, tr.box);
                   }
                 }
                 return;
@@ -466,7 +521,7 @@ export function OperatorPortalClient({
           }
         }
 
-        await executeCrossingRecognition(img.data, w, h, 'entry', 0, undefined, true);
+        await executeCrossingRecognition(data, w, h, 'entry', 0, undefined, true);
       } finally {
         inFlightScanRef.current = false;
       }
@@ -485,17 +540,10 @@ export function OperatorPortalClient({
     if (!videoRef.current || scanBusy) return;
     setScanBusy(true);
     try {
-      const video = videoRef.current;
-      const w = video.videoWidth || 640;
-      const h = video.videoHeight || 480;
       const canvas = frameCanvasRef.current || document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(video, 0, 0, w, h);
-      const img = ctx.getImageData(0, 0, w, h);
-      await executeCrossingRecognition(img.data, w, h, eventType, 1);
+      const img = drawScannerVideoFrame(videoRef.current, canvas, unflipCapture);
+      if (!img) return;
+      await executeCrossingRecognition(img.data, img.width, img.height, eventType, 1);
     } finally {
       setScanBusy(false);
     }
@@ -713,7 +761,20 @@ export function OperatorPortalClient({
       const centerPose = regPoses.find((p) => p.pose_label === 'center') ?? regPoses[0];
       setLastEnrolledVec(centerPose.vector);
       await handleSyncPack();
-      const res = data as { provisional_until?: string };
+      const res = data as {
+        provisional_until?: string;
+        credentials_created?: boolean;
+        provisioned_email?: string;
+        provisioned_password?: string | null;
+      };
+      if (res.provisioned_email) {
+        setProvisionedCreds({
+          email: res.provisioned_email,
+          password: res.provisioned_password ?? null,
+          created: Boolean(res.credentials_created),
+        });
+        setCopiedCreds(false);
+      }
       setRegBanner(
         lang === 'ar'
           ? `تم منح دخول مؤقت 24 ساعة حتى ${new Date(res.provisional_until || Date.now()).toLocaleString()} وإشعار الإدارة لتأكيد الغد.`
@@ -815,22 +876,82 @@ export function OperatorPortalClient({
           </div>
         </section>
 
-        {activeSession && (
+        {activeSession ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-xs text-[#3E4A5C]">
-            <span>
-              {t('opActiveWindowPrefix')}{' '}
-              <strong className="text-[#14213D]" dir="ltr">
-                {activeSession.courses?.course_code}
-              </strong>{' '}
-              ({activeSession.section_label}) · {t('stuRoomPrefix')}{' '}
-              <strong dir="ltr">{activeSession.classrooms?.room_number}</strong>
-            </span>
+            <div className="space-y-0.5">
+              <p>
+                {t('opRoomActiveLecture')}{' '}
+                <strong className="text-[#14213D]" dir="ltr">
+                  {activeSession.courses?.course_code}
+                </strong>{' '}
+                —{' '}
+                <span className="font-semibold text-[#14213D]">
+                  {lang === 'ar'
+                    ? activeSession.courses?.course_name_ar || activeSession.courses?.course_name
+                    : activeSession.courses?.course_name}
+                </span>{' '}
+                ({activeSession.section_label}) · {t('stuRoomPrefix')}{' '}
+                <strong dir="ltr">{activeSession.classrooms?.room_number}</strong>
+              </p>
+              <p className="text-[11px] text-[#5E6878]">
+                {t('opRoomDoctor')}{' '}
+                <strong className="text-[#14213D]">
+                  {lang === 'ar'
+                    ? activeSession.lecturer_display_name_ar || activeSession.lecturer_display_name
+                    : activeSession.lecturer_display_name}
+                </strong>{' '}
+                ·{' '}
+                {lang === 'ar' ? activeSession.schedule_days_ar : activeSession.schedule_days_en}
+              </p>
+            </div>
             <span className="font-mono">
               {t('opOpensPrefix')} {activeSession.early_entry_minutes} {t('opEarlySuffix')} · {t('opGracePrefix')}{' '}
-              {activeSession.late_grace_minutes}m · {activeSession.enrolled_seat_count}/{activeSession.max_capacity}{' '}
-              {t('stuSeatsWord')}
+              {activeSession.late_grace_minutes}m · {t('opRoomSeats')}{' '}
+              {activeSession.enrolled_seat_count}/{activeSession.max_capacity}
             </span>
           </div>
+        ) : locationFilter === 'gate' ? (
+          <div className="rounded-2xl border border-[#E4DFD3] bg-[#FFFDF8] px-4 py-2.5 text-xs text-[#5E6878]">
+            {t('opGateScopeDesc')}
+          </div>
+        ) : null}
+
+        {showUnknownModal && !showRegister && (
+          <section
+            data-testid="unknown-face-modal"
+            className="rounded-2xl border-2 border-[#B5570B] bg-[#FFF3E6] p-5 shadow-md"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="max-w-2xl space-y-1">
+                <h2 className="text-base font-bold text-[#994606]">{t('opUnknownTitle')}</h2>
+                <p className="text-xs leading-relaxed text-[#7C3A06]">{t('opUnknownBody')}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUnknownModal(false);
+                    setRegBanner(null);
+                    setRegError(null);
+                    setProvisionedCreds(null);
+                    setRegPoses([]);
+                    setShowRegister(true);
+                  }}
+                  className="buc-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  {t('opUnknownStartReg')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowUnknownModal(false)}
+                  className="buc-btn-secondary px-3.5 py-2.5 text-xs"
+                >
+                  {t('opUnknownDismiss')}
+                </button>
+              </div>
+            </div>
+          </section>
         )}
 
         {lastOutcome && (
@@ -935,19 +1056,64 @@ export function OperatorPortalClient({
               </div>
             )}
             {regBanner && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3.5 text-xs font-semibold text-[#065F46]">
-                <span>{regBanner}</span>
-                {lastEnrolledVec && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowRegister(false);
-                      void submitEmbeddingCrossing(lastEnrolledVec, 'center', 96, 'entry', 100);
-                    }}
-                    className="buc-btn-primary px-3 py-1.5 text-xs"
-                  >
-                    {t('testGateNow')}
-                  </button>
+              <div className="space-y-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs text-[#065F46]">
+                <div className="flex flex-wrap items-center justify-between gap-3 font-semibold">
+                  <span>{regBanner}</span>
+                  {lastEnrolledVec && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowRegister(false);
+                        setShowUnknownModal(false);
+                        void submitEmbeddingCrossing(lastEnrolledVec, 'center', 96, 'entry', 100);
+                      }}
+                      className="buc-btn-primary px-3.5 py-2 text-xs"
+                    >
+                      {t('opCredTestGateBtn')}
+                    </button>
+                  )}
+                </div>
+
+                {provisionedCreds && (
+                  <div className="rounded-xl border border-[#6EE7B7] bg-white p-3.5 text-[#14213D]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-[#065F46]">
+                        <KeyRound className="h-4 w-4" />
+                        <span>{t('opCredCardTitle')}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const text = provisionedCreds.password
+                            ? `Email: ${provisionedCreds.email}\nPassword: ${provisionedCreds.password}`
+                            : `Email: ${provisionedCreds.email}`;
+                          void navigator.clipboard?.writeText(text);
+                          setCopiedCreds(true);
+                        }}
+                        className="buc-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px]"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        {copiedCreds ? t('opCredCopied') : t('opCredCopyBtn')}
+                      </button>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#5E6878]">{t('opCredCardSubtitle')}</p>
+                    <div className="mt-2.5 grid gap-2 sm:grid-cols-2" dir="ltr">
+                      <div className="rounded-lg bg-[#F7F5EF] px-3 py-2">
+                        <span className="block text-[10px] font-semibold uppercase text-[#5E6878]">
+                          {t('opCredEmailLabel')}
+                        </span>
+                        <span className="font-mono text-xs font-bold">{provisionedCreds.email}</span>
+                      </div>
+                      {provisionedCreds.password && (
+                        <div className="rounded-lg bg-[#F7F5EF] px-3 py-2">
+                          <span className="block text-[10px] font-semibold uppercase text-[#5E6878]">
+                            {t('opCredPassLabel')}
+                          </span>
+                          <span className="font-mono text-xs font-bold">{provisionedCreds.password}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
             )}
@@ -1070,8 +1236,84 @@ export function OperatorPortalClient({
         ) : (
           <div className="grid gap-5 lg:grid-cols-12">
             <section className="buc-card space-y-4 p-5 lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDeviceId('');
+                      setCamFacing('user');
+                      setMirrorPreview(true);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 font-semibold ${
+                      camFacing === 'user' && !selectedDeviceId
+                        ? 'bg-[#14213D] text-white'
+                        : 'border border-[#D8D1C3] bg-[#FFFDF8] text-[#3E4A5C]'
+                    }`}
+                  >
+                    {t('opCamFront')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDeviceId('');
+                      setCamFacing('environment');
+                      setMirrorPreview(false);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 font-semibold ${
+                      camFacing === 'environment' && !selectedDeviceId
+                        ? 'bg-[#14213D] text-white'
+                        : 'border border-[#D8D1C3] bg-[#FFFDF8] text-[#3E4A5C]'
+                    }`}
+                  >
+                    {t('opCamRear')}
+                  </button>
+                  {videoDevices.length > 1 && (
+                    <select
+                      aria-label={t('opCamSelectLabel')}
+                      value={selectedDeviceId}
+                      onChange={(e) => setSelectedDeviceId(e.target.value)}
+                      className="rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-2 py-1 text-xs text-[#14213D]"
+                    >
+                      <option value="">{t('opCamSelectLabel')}</option>
+                      {videoDevices.map((d, idx) => (
+                        <option key={d.deviceId || idx} value={d.deviceId}>
+                          {d.label || `Camera ${idx + 1}`}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#3E4A5C]">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={mirrorPreview}
+                      onChange={(e) => setMirrorPreview(e.target.checked)}
+                      className="accent-[#B5570B]"
+                    />
+                    {t('opCamMirrorPreview')}
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5" title={t('opCamUnflipHint')}>
+                    <input
+                      type="checkbox"
+                      checked={unflipCapture}
+                      onChange={(e) => setUnflipCapture(e.target.checked)}
+                      className="accent-[#B5570B]"
+                    />
+                    {t('opCamUnflipToggle')}
+                  </label>
+                </div>
+              </div>
+
               <div className="relative overflow-hidden rounded-2xl border border-[#D8D1C3] bg-[#14213D]">
-                <video ref={videoRef} autoPlay playsInline muted className="aspect-video w-full object-cover" />
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={`aspect-video w-full object-cover ${mirrorPreview ? '-scale-x-100' : ''}`}
+                />
                 <canvas
                   ref={overlayRef}
                   onClick={(e) => {

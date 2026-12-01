@@ -85,11 +85,13 @@ export function AdminPortalClient({
   const [profiles, setProfiles] = useState<ProfileRow[]>(initialProfiles);
   const [signedImages, setSignedImages] = useState<Record<string, string[]>>({});
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
+  const [validityYearsMap, setValidityYearsMap] = useState<Record<string, number>>({});
   const [suspReasons, setSuspReasons] = useState<Record<string, string>>({});
   const [reassignMap, setReassignMap] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [banner, setBanner] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [renderNowMs] = useState(() => Date.now());
 
   const lectureRooms = classrooms.filter((c) => c.room_number !== 'GATE-MAIN');
   const [newCourseId, setNewCourseId] = useState(courses[0]?.id ?? '');
@@ -176,16 +178,40 @@ export function AdminPortalClient({
     }
     setBusy(true);
     try {
+      const years = validityYearsMap[enrId] ?? 4;
       const { error } = await supabase.rpc('admin_review_enrollment', {
         p_enrollment_id: enrId,
         p_decision: decision,
         p_reason: reason || undefined,
+        p_validity_years: decision === 'approved' ? years : undefined,
       });
       if (error) throw error;
       setBanner(
         lang === 'ar'
           ? `تم تحديث حالة الطلب إلى: ${getEnrollmentStatusLabel(decision, lang)}`
           : `Enrollment marked ${decision.toUpperCase()}.`
+      );
+      await refreshAll();
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : t('authErrGeneric'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdateValidity(stu: StudentRow) {
+    const years = validityYearsMap[stu.id] ?? stu.membership_years ?? 4;
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc('admin_set_student_validity', {
+        p_student_id: stu.id,
+        p_validity_years: years,
+      });
+      if (error) throw error;
+      setBanner(
+        lang === 'ar'
+          ? `تم تجديد صلاحية كارنيه الطالب ${stu.full_name} لمدة ${years} سنوات.`
+          : `Updated ${stu.full_name} campus pass validity to ${years} year(s).`
       );
       await refreshAll();
     } catch (err) {
@@ -456,6 +482,22 @@ export function AdminPortalClient({
                   )}
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-2.5 py-1.5 text-xs font-medium text-[#14213D]">
+                      <span>{t('admValidityYearsLabel')}</span>
+                      <select
+                        value={validityYearsMap[enr.id] ?? 4}
+                        onChange={(e) =>
+                          setValidityYearsMap((prev) => ({ ...prev, [enr.id]: Number(e.target.value) }))
+                        }
+                        className="bg-transparent font-bold text-[#B5570B] focus:outline-none"
+                      >
+                        {[1, 2, 3, 4, 5].map((yr) => (
+                          <option key={yr} value={yr}>
+                            {yr} {yr === 1 ? t('admValidityYearUnit') : t('admValidityYearsUnit')}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <button
                       type="button"
                       disabled={busy}
@@ -498,6 +540,9 @@ export function AdminPortalClient({
             <div className="space-y-3">
               {filteredStudents.map((stu) => {
                 const isSusp = stu.enrollment_status === 'suspended';
+                const validUntilDate = stu.valid_until ? new Date(stu.valid_until) : null;
+                const isExpired = Boolean(validUntilDate && validUntilDate.getTime() < renderNowMs);
+                const selectedYears = validityYearsMap[stu.id] ?? stu.membership_years ?? 4;
                 return (
                   <div key={stu.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4DFD3] bg-[#F7F5EF] p-4 text-xs">
                     <div>
@@ -512,6 +557,14 @@ export function AdminPortalClient({
                         <StatusBadge tone={toneForWarning(stu.warning_level)}>
                           {stu.attendance_points} {t('stuPtsWord')} ({getWarningLabel(stu.warning_level, lang)})
                         </StatusBadge>
+                        {validUntilDate && (
+                          <StatusBadge tone={isExpired ? 'danger' : 'amber'}>
+                            {t('admValidUntilPrefix')}{' '}
+                            <span dir="ltr">{stu.valid_until?.slice(0, 10)}</span>
+                            {stu.membership_years ? ` (${stu.membership_years}Y)` : ''}
+                            {isExpired ? ` · ${t('admExpiredBadge')}` : ''}
+                          </StatusBadge>
+                        )}
                       </div>
                       {(stu.suspension_reason || stu.denial_reason) && (
                         <p className="mt-1 font-medium text-[#991B1B]">
@@ -521,6 +574,27 @@ export function AdminPortalClient({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={selectedYears}
+                        onChange={(e) =>
+                          setValidityYearsMap((p) => ({ ...p, [stu.id]: Number(e.target.value) }))
+                        }
+                        className="rounded-lg border border-[#D8D1C3] bg-[#FFFDF8] px-2 py-1.5 text-xs font-semibold text-[#14213D]"
+                      >
+                        {[1, 2, 3, 4, 5].map((yr) => (
+                          <option key={yr} value={yr}>
+                            {yr} {yr === 1 ? t('admValidityYearUnit') : t('admValidityYearsUnit')}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleUpdateValidity(stu)}
+                        className="buc-btn-secondary px-2.5 py-1.5 text-xs"
+                      >
+                        {t('admRenewBtn')}
+                      </button>
                       {!isSusp && (
                         <input
                           value={suspReasons[stu.id] || ''}
@@ -666,7 +740,7 @@ export function AdminPortalClient({
                 value={newSectionLabel}
                 onChange={(e) => setNewSectionLabel(e.target.value)}
                 placeholder={t('admSectionPh')}
-                maxLength={20}
+                maxLength={60}
                 className="rounded-xl border border-[#D8D1C3] bg-[#FFFDF8] px-3 py-2 text-xs"
               />
               <div className="flex gap-2">
@@ -696,10 +770,11 @@ export function AdminPortalClient({
                     </StatusBadge>
                   </div>
                   <p className="mt-1 font-semibold text-[#14213D]">
-                    {t('stuRoomPrefix')} {s.classrooms?.room_number}
+                    {t('stuRoomPrefix')} {s.classrooms?.room_number} ·{' '}
+                    {lang === 'ar' ? s.lecturer_display_name_ar : s.lecturer_display_name}
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#5E6878]">
-                    <span dir="ltr">{new Date(s.scheduled_start).toLocaleString()}</span> · {t('opGracePrefix')}{' '}
+                    {lang === 'ar' ? s.schedule_days_ar : s.schedule_days_en} · {t('opGracePrefix')}{' '}
                     {s.late_grace_minutes}m
                   </p>
                 </div>
