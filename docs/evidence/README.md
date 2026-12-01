@@ -31,3 +31,17 @@ This directory contains real-world screenshots, automated test proofs, and an op
 | **11** | [`11_take_attendance_success_91pct.png`](./11_take_attendance_success_91pct.png) | Take Attendance (Biometric Match: 91%) | Flawless recognition: `Recognized: 1 of roster`, `Not found: 0 students`, `Unknown faces: 0 in photos`, student marked `Present` with **91% Confidence** bar. |
 | **12** | [`12_dashboard_overview.png`](./12_dashboard_overview.png) | Lecturer & Admin Dashboard | Active courses overview, 1 enrolled student, quick action shortcuts. |
 | **13** | [`13_attendance_reports.png`](./13_attendance_reports.png) | Official Attendance Reports | Cumulative attendance table (50.0%), student at-risk indicator, and `Download Official Attendance Report (CSV)`. |
+
+---
+
+### Part 2 (`v2.8`) Live Cloud & Hardware Field Verification (`buc-ai-attendance.vercel.app`)
+
+| # | Filename | Hardware / Flow | Real-World Observed Verification Details |
+|---|---|---|---|
+| **14** | [`14_v28_pc_lowlight_denied_22pct.jpg`](./14_v28_pc_lowlight_denied_22pct.jpg) | Desktop Laptop Chrome (`/operator`) | **Low-Light Resilience & Zero-Crash Recovery:** Dim lighting + cropped frame scored `22%`, cleanly rendering red `✗` (`UNRECOGNIZED_FACE`) while preserving uninterrupted live auto-scan (`7` prior `80%` entries logged alongside). |
+| **15** | [`15_v28_pc_autodetect_granted_80pct.jpg`](./15_v28_pc_autodetect_granted_80pct.jpg) | Desktop Laptop Chrome (`/operator`) | **Zero-Click Live Auto-Detect (`ACCESS GRANTED`):** Standard facing lighting hit `80% match` (`PROVISIONAL #20268801`, `100 pts`), stamping live green `✓` directly over the video stream (`Live Auto-Detect: ON`, `Gate Chime: ON`, `Edge AI Cached 15.4 MB`). |
+| **16** | [`16_v28_mobile_stabilizing_hud.jpg`](./16_v28_mobile_stabilizing_hud.jpg) | Android Phone Brave (`/operator`) | **Mobile Edge Stabilizer HUD:** Real phone front-camera preview rendering amber circular stabilizing reticle (`Face detected — stabilizing & verifying...`) locally inside mobile WASM runtime. |
+| **17** | [`17_v28_mobile_autodetect_granted_80pct.jpg`](./17_v28_mobile_autodetect_granted_80pct.jpg) | Android Phone Brave (`/operator`) | **Cross-Device Parity (`80% match` on Mobile):** Real Android phone browser completed offline-cached `15.4 MB` ONNX inference at identical **`80%` similarity**, stamping green `✓` with `Online Synced` (`#20268801 PROVISIONAL`). |
+| **18** | [`18_v28_admin_provisional_review.jpg`](./18_v28_admin_provisional_review.jpg) | Campus Admin Console (`/admin`) | **Provisional Gate Review Alert:** Real-time actionable admin queue listing `#20268801` (`Poses: 3`, `Model: buffalo_sc_mbf_v1`, `ID Verified: Yes`) with `Pass Validity: 4 Years` and 60s signed private photo button. |
+| **19** | [`19_v28_admin_approved_4y_validity.jpg`](./19_v28_admin_approved_4y_validity.jpg) | Campus Admin Console (`/admin`) | **Permanent Approval (`2030-12-01`):** Clicking Approve transitioned `#20268801` from `PROVISIONAL` to `APPROVED` (`100 pts (NONE)`, `Valid Until: 2030-12-01 (4Y)`, `School of Business & Economics · BIS Year 1`). |
+| **20** | [`20_v28_admin_rbac_roles_verified.jpg`](./20_v28_admin_rbac_roles_verified.jpg) | Campus Admin RBAC Tab (`/admin`) | **Role Lock Verification:** Provisioned `@buc.edu.eg` account (`mohamed.20268801@buc.edu.eg`) locked strictly to `Student` alongside seeded `Lecturer`, `Operator`, and `Admin` identities. |

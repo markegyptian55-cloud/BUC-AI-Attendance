@@ -45,7 +45,8 @@
 | **Campus Admin Governance** | Signed private photo approvals with configurable **`1–7` year pass validity** (`4Y–7Y` tracks), faculty transfers, gate suspensions, dispute resolution & RBAC | [`/admin`](https://buc-ai-attendance.vercel.app/admin) |
 | **Runtime Login Config API** | Dynamic GoTrue provider discovery + server-gated sandbox testing endpoint | [`/api/login-config`](https://buc-ai-attendance.vercel.app/api/login-config) |
 | **Offline PWA Manifest & Service Worker** | Installable mobile web app manifest + `CacheFirst` Edge AI ONNX cache worker | [`/manifest.webmanifest`](https://buc-ai-attendance.vercel.app/manifest.webmanifest) · [`/sw.js`](https://buc-ai-attendance.vercel.app/sw.js) |
-| **Full HD Narrated Video Walkthrough** | Recorded end-to-end demonstration of Part 1 enrollment, roster scoping & attendance reports | [`docs/evidence/attendance_ai_tutorial.mp4`](docs/evidence/attendance_ai_tutorial.mp4) |
+| **Complete Team Engineering Blueprint (`v2.8`)** | Unified architecture, 18-table Postgres schema, Edge AI math, 17 faculties & Q&A prep | [`Markdown Blueprint`](docs/BUC_AI_Attendance_Complete_Blueprint.md) · [`Mobile PDF`](docs/BUC_AI_Attendance_Complete_Blueprint.pdf) |
+| **Full HD Narrated Video Walkthrough** | Recorded end-to-end demonstration of Part 1 enrollment, roster scoping & attendance reports | [`docs/evidence/attendance_ai_tutorial.mp4`](docs/evidence/attendance_ai_tutorial.mp4) · [`20 Verified Captures`](docs/evidence/README.md) |
 | **GitHub Actions CI Pipelines** | Automated TypeScript / ESLint / Vitest / Next Build & Python `pytest` quality gates | [`ci-web.yml`](.github/workflows/ci-web.yml) · [`ci-python.yml`](.github/workflows/ci-python.yml) |
 
 ---
@@ -102,7 +103,7 @@ flowchart TB
 
     subgraph Cloud["Supabase Cloud Backend (Postgres 17 + pgvector 0.8.2 HNSW)"]
         RPC["Transactional RPCs (pg_advisory_xact_lock + FOR UPDATE)"]
-        Tables["16 RLS-Protected Tables (Zero-Client-Read Biometric Policies)"]
+        Tables["18 RLS-Protected Tables (Zero-Client-Read Biometric Policies)"]
         Storage["Private Storage Bucket (enrollment-images · 60s Signed URLs)"]
         CDC["Supabase Realtime Postgres CDC (Live Attendance & Notifications)"]
         RPC --> Tables
@@ -163,6 +164,21 @@ Opening [`https://buc-ai-attendance.vercel.app/login`](https://buc-ai-attendance
 | **Gate Operator — Browser Edge AI & AES-GCM Vault** | ![Operator Scanner](docs/media/v2_operator_scanner.png) |
 | **Campus Admin — Approvals, Disputes & RBAC Governance** | ![Admin Governance](docs/media/v2_admin_governance.png) |
 
+### 📱 Real-Hardware Live Field Verification (`Desktop Webcam` + `Android Phone` + `Admin Approval`)
+
+Tested end-to-end against live production [`https://buc-ai-attendance.vercel.app`](https://buc-ai-attendance.vercel.app) using standard consumer cameras without cloud GPU servers:
+
+| Hardware Test Stage | Live Field Capture | Verified Result |
+| :--- | :---: | :--- |
+| **1. Desktop Gate Auto-Detect (`80% Match`)** | <img src="docs/evidence/15_v28_pc_autodetect_granted_80pct.jpg" alt="Desktop Webcam Auto-Detect 80% Match" width="420" /> | Zero-click continuous webcam scan detected student `#20268801` at **`80% match`**, stamped green `✓`, chimed audio feedback, and logged `ACCESS GRANTED` (`Edge AI Cached 15.4 MB`). |
+| **2. Low-Light Fail-Safe Defense (`22%` Rejected -> Recovered)** | <img src="docs/evidence/14_v28_pc_lowlight_denied_22pct.jpg" alt="Desktop Low-Light Unrecognized Defense" width="420" /> | Under severe low-light webcam grain and extreme frame crop, similarity dropped to `22%` and cleanly triggered `UNRECOGNIZED_FACE` (`✗` overlay) with zero false-positive admit and immediate stream recovery. |
+| **3. Android Mobile Browser Edge Stabilizer HUD** | <img src="docs/evidence/16_v28_mobile_stabilizing_hud.jpg" alt="Mobile Phone Stabilizing HUD Reticle" width="220" /> | Running directly in Brave on Android, the `15.4 MB` ONNX WASM pipeline displayed the live amber stabilizing reticle (`Face detected — stabilizing & verifying...`) over front camera video. |
+| **4. Cross-Device Mobile Verification (`80% Match`)** | <img src="docs/evidence/17_v28_mobile_autodetect_granted_80pct.jpg" alt="Mobile Phone 80% Match Granted" width="220" /> | Achieved the exact same **`80% match`** confidence on Android hardware as Desktop Chrome (`80%`), stamping green `✓` and syncing cleanly online (`Online Synced`). |
+| **5. Admin Provisional Queue (`Poses: 3`, `4Y` Track)** | <img src="docs/evidence/18_v28_admin_provisional_review.jpg" alt="Admin Portal Pending Gate Approval" width="420" /> | Actionable notification surfaced `#20268801` (`PROVISIONAL 24H`, `Poses: 3`, `Model: buffalo_sc_mbf_v1`, `ID Verified: Yes`) with configurable `1–7` year pass selector. |
+| **6. Permanent Approval & RBAC Lock (`2030-12-01`)** | <img src="docs/evidence/19_v28_admin_approved_4y_validity.jpg" alt="Admin Approved 4-Year Pass Validity" width="420" /> | Approved permanently (`Valid Until: 2030-12-01 (4Y)`, `100 pts`); [`Access Roles`](docs/evidence/20_v28_admin_rbac_roles_verified.jpg) verified provisioned `mohamed.20268801@buc.edu.eg` locked cleanly to `Student`. |
+
+> Full 20-item verification archive (Part 1 workstation + Part 2 cloud field captures + narrated walkthrough video): [`docs/evidence/README.md`](docs/evidence/README.md).
+
 <details>
 <summary><strong>📱 Mobile Viewport Check (390x844 Pixel 7) + Part 1 Local Workstation Proofs & Tutorial Video</strong></summary>
 
@@ -178,7 +194,7 @@ Opening [`https://buc-ai-attendance.vercel.app/login`](https://buc-ai-attendance
 
 ## 🗄️ Database Schema & Security Governance
 
-### Cloud Supabase Schema (`18` Tables · `10` Migrations · Zero `anon` `SECURITY DEFINER` Exposure)
+### Cloud Supabase Schema (`18` Tables · `12` Migrations · Zero `anon` `SECURITY DEFINER` Exposure)
 
 ```mermaid
 erDiagram
